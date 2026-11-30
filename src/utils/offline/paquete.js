@@ -4,10 +4,10 @@ import { getToken } from '@utils/session';
 import { idbGuardar, idbLeer } from './db';
 import { listarCola } from './cola';
 
-// Paquete offline del movil: embarques y contenedores (con sus lineas del Listado) de las ultimas
-// 2 semanas, mas productos, productores, motivos de rechazo e insumos. Se descarga solo en la vista
-// movil (al entrar, al volver la conexion y cada 30 minutos) para poder hacer Llenado, Inspeccion
-// y Transbordar sin internet.
+// Paquete offline: embarques y contenedores (con sus lineas del Listado) de 2 semanas atras, la
+// semana actual y 2 semanas adelante, mas productos, productores, motivos de rechazo e insumos. Se
+// descarga en cualquier equipo con sesion (al entrar, al volver la conexion y cada 30 minutos) para
+// poder hacer Llenado, Inspeccion, Transbordar y ver el Dashboard sin internet.
 export const SEMANAS_PAQUETE = 2;
 export const EVENTO_PAQUETE = 'banarica:paquete-offline';
 const CLAVE = 'paquete';
@@ -23,10 +23,10 @@ export function esVistaMovil() {
 export const leerPaquete = () => idbLeer('paquete', CLAVE);
 
 let descargando = null;
-export function descargarPaquete({ forzar = false } = {}) {
+export function descargarPaquete() {
   if (descargando) return descargando;
   descargando = (async () => {
-    if (!forzar && !esVistaMovil()) return null;
+    // Se descarga en cualquier equipo (celular, tablet o computador) que inicie sesion.
     const token = getToken();
     if (!token || (typeof navigator !== 'undefined' && navigator.onLine === false)) return null;
     // Se manda la version que ya hay en el equipo: si no cambio nada, el servidor no reenvia todo.

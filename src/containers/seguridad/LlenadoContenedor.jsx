@@ -160,6 +160,12 @@ const FormularioDinamico = () => {
       return;
     }
 
+    if (!hayConexion()) {
+      // Sin internet: directo del paquete offline (no de una consulta vieja guardada).
+      embarquesPaquete(filtros.semana).then(setEmbarquesObject);
+      return;
+    }
+
     paginarEmbarques(1, 1000, { semana: filtros.semana })
       .then((res) => setEmbarquesObject(res.data || []))
       .catch(async (error) => {

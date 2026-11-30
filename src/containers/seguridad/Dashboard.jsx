@@ -349,7 +349,7 @@ export default function Dashboard() {
                 <div className="table-responsive mt-3">
                 {modoOffline && (
                     <div className="alert alert-warning py-1 px-2 small mb-2">
-                        Sin internet: se muestran los contenedores de las ultimas 2 semanas descargados
+                        Sin internet: se muestran los contenedores (2 semanas atras a 2 adelante) descargados
                         {modoOffline.descargado ? ` el ${new Date(modoOffline.descargado).toLocaleString()}` : ''} y las inspecciones pendientes de envio.
                         Agregar y devolver se habilitan al volver la conexion.
                     </div>
