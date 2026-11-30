@@ -14,13 +14,23 @@ import Configuracion from '@containers/administrador/Configuracion';
 
 import { encontrarModulo } from '@services/api/configuracion';
 import { menuCompleto } from 'utils/configMenu';
+import { useMenuMovil } from '@utils/menuMovil';
+import ContadorCola from '@components/shared/offline/ContadorCola';
 import { clearSession, getStoredUser, getStoredWarehouses, getToken, getViewAs, stopViewAs } from 'utils/session';
 
 const SUPER_ADMIN_ROLE = "Super administrador";
 const DEFAULT_MENU_KEYS = Object.keys(menuCompleto);
 
-const MenuDropdown = ({ title, items, variant = "dark", onItemClick, isVisible, userRole, configSubMenu }) => {
+// En la vista movil, ademas del permiso del usuario, el item debe estar en el menu movil
+// (Configuracion > Vista movil). filtroMovil null = sin configurar: se ve todo.
+const MenuDropdown = ({ title, items, variant = "dark", onItemClick, isVisible, userRole, configSubMenu, menuKey, filtroMovil }) => {
   if (!isVisible) return null;
+  const enMovil = (key) => !filtroMovil || filtroMovil.has(`${menuKey}:${key}`) || key === 'configuracion';
+  const visibles = items.filter((item, index) => {
+    const [key, label] = Array.isArray(item) ? item : [index, item];
+    return (configSubMenu.includes(label) || userRole === SUPER_ADMIN_ROLE) && enMovil(key);
+  });
+  if (visibles.length === 0) return null;
 
   const handleItemClick = (item, key) => {
     if (typeof item === 'function') {
@@ -34,7 +44,7 @@ const MenuDropdown = ({ title, items, variant = "dark", onItemClick, isVisible, 
     <DropdownButton variant={variant} title={title}>
       {items.map((item, index) => {
         const [key, label] = Array.isArray(item) ? item : [index, item];
-        const isVisibleItem = configSubMenu.includes(label) || userRole === SUPER_ADMIN_ROLE;
+        const isVisibleItem = (configSubMenu.includes(label) || userRole === SUPER_ADMIN_ROLE) && enMovil(key);
         
         if (!isVisibleItem) return null;
         
@@ -53,6 +63,7 @@ const Header = () => {
   const { setAlert } = useAlert();
   const { user, setUser, setAlmacenByUser } = useAuth();
   const { initialMenu, nombreApp } = useContext(AppContext);
+  const menuMovil = useMenuMovil();
 
   const [openProfile, setOpenProfile] = useState(false);
   const [openMensajes, setOpenMensajes] = useState(false);
@@ -209,6 +220,8 @@ const Header = () => {
         isVisible={true}
         userRole={user?.id_rol}
         configSubMenu={configSubMenu}
+        menuKey={menuKey}
+        filtroMovil={menuMovil.movil ? menuMovil.items : null}
       />
     );
   };
@@ -268,6 +281,7 @@ const Header = () => {
                 <FaUserCircle />
                 {user?.nombre} {user?.apellido}
               </Button>
+              <ContadorCola />
               <Button
                 variant="link"
                 size="sm"

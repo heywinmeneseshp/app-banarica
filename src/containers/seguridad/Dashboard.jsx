@@ -14,6 +14,8 @@ import { useAuth } from "@hooks/useAuth";
 import GenerarCarruselExcel from "@components/seguridad/GenerarCarruselExcel";
 import DevolverContenedorModal from "@components/seguridad/DevolverContenedorModal";
 import { filterActiveContainerRows } from "@utils/contenedorEstado";
+import { esErrorDeRed } from "@utils/offline/cola";
+import { listadoOffline } from "@utils/offline/paquete";
 
 const SECURITY_MODULE_KEYS = [
     "Relación_seguridad",
@@ -69,7 +71,8 @@ const dedupeDashboardRows = (rows = []) => {
     const seen = new Set();
 
     return rows.filter((row) => {
-        const key = row?.id_contenedor || row?.Contenedor?.id;
+        // Las inspecciones pendientes de envio aun no tienen id en el sistema: se usa el codigo.
+        const key = row?.id_contenedor || row?.Contenedor?.id || (row?.pendiente ? `pendiente:${row?.Contenedor?.contenedor}` : null);
         if (!key || seen.has(key)) {
             return false;
         }
@@ -112,6 +115,9 @@ export default function Dashboard() {
     const [carruselData, setCarruselData] = useState([]);
     const [contenedorDevuelto, setContenedorDevuelto] = useState(null);
     const [refreshTick, setRefreshTick] = useState(0);
+    // Sin internet: el Dashboard se arma con el paquete offline (ultimas 2 semanas) y las inspecciones
+    // guardadas en la cola que aun no se han enviado.
+    const [modoOffline, setModoOffline] = useState(null); // null | { descargado }
     const username = user?.username;
     const isSuperAdmin = user?.id_rol === "Super administrador";
 
@@ -183,8 +189,16 @@ export default function Dashboard() {
                 setData(data);
                 setTotal(total);
                 setTotalUnicosContenedores(unicos);
+                setModoOffline(null);
             } catch (error) {
                 console.error("Error al obtener datos:", error);
+                if (esErrorDeRed(error)) {
+                    const offline = await listadoOffline({ fecha_inicial: startDate, fecha_final: endDate });
+                    setData(offline.data.slice((offset - 1) * 25, offset * 25));
+                    setTotal(offline.total);
+                    setTotalUnicosContenedores(offline.unicos);
+                    setModoOffline({ descargado: offline.descargado });
+                }
             }
         };
 
@@ -333,6 +347,13 @@ export default function Dashboard() {
                 </form>
 
                 <div className="table-responsive mt-3">
+                {modoOffline && (
+                    <div className="alert alert-warning py-1 px-2 small mb-2">
+                        Sin internet: se muestran los contenedores de las ultimas 2 semanas descargados
+                        {modoOffline.descargado ? ` el ${new Date(modoOffline.descargado).toLocaleString()}` : ''} y las inspecciones pendientes de envio.
+                        Agregar y devolver se habilitan al volver la conexion.
+                    </div>
+                )}
                 <table ref={tableRef} className="table table-striped table-bordered table-sm align-middle mb-0">
                     <thead className="table-light">
                         <tr>
@@ -362,7 +383,14 @@ export default function Dashboard() {
                                 <tr key={key}>
                                     <td className="text-center">{(offset - 1) * 25 + key + 1}</td>
                                     <th className="text-center text-nowrap">{fecha}</th>
-                                    <td className="text-center">{item?.Contenedor?.contenedor}</td>
+                                    <td className="text-center">
+                                        {item?.Contenedor?.contenedor}
+                                        {item?.pendiente && (
+                                            <span className="badge bg-warning text-dark ms-1" title="Inspeccion guardada sin internet; se enviara al volver la conexion">
+                                                Pendiente de envio
+                                            </span>
+                                        )}
+                                    </td>
                                     {configuracion.map((itemConfig, key) => {
                                         const serial = seriales.find(item2 => itemConfig.consecutivo === item2.cons_producto);
                                         return (
@@ -376,6 +404,7 @@ export default function Dashboard() {
 
                                             type="button"
                                             className="btn btn-primary btn-sm"
+                                            disabled={Boolean(item?.pendiente) || Boolean(modoOffline)}
                                             onClick={() => asignarArticulo(item?.Contenedor)}
                                             style={{
                                                 display: 'flex',
@@ -419,6 +448,7 @@ export default function Dashboard() {
                                             <button
                                                 onClick={() => setContenedorDevuelto({ contenedor: item?.Contenedor, listadoItem: item })}
                                                 type="button"
+                                                disabled={Boolean(item?.pendiente) || Boolean(modoOffline)}
                                                 className="btn btn-danger btn-sm"
                                             >
                                                 Devolver

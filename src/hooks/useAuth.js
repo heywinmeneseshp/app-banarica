@@ -13,6 +13,9 @@ import {
     getToken,
     persistToken,
 } from 'utils/session';
+import { entrarSinConexion, guardarAccesoOffline, terminarSesionOffline } from '@utils/offline/sesionLocal';
+import { esErrorDeRed } from '@utils/offline/cola';
+import { descargarPaquete } from '@utils/offline/paquete';
 
 const defaultAuthContext = {
     user: null,
@@ -72,23 +75,45 @@ function useProviderAuth() {
         return () => axios.interceptors.response.eject(interceptorId);
     }, []);
 
+    // Aplica un perfil (del servidor o el guardado para entrar sin internet).
+    const aplicarPerfil = (perfil) => {
+        setUser(perfil.usuario);
+        setStoredUser(perfil.usuario);
+        const almacenes = sortWarehousesByName(perfil.almacenes || []);
+        setAlmacenByUser(almacenes);
+        setStoredWarehouses(almacenes);
+        setStoredTransporters(sortTransportersByName(perfil.transportadoras || []));
+    };
+
     const login = async (username, password) => {
+        let loginData = null;
         try {
             setIsLoggingIn(true);
-            await loginWithCredentials(username, password);
+            try {
+                loginData = await loginWithCredentials(username, password);
+            } catch (errorLogin) {
+                // Sin internet: se entra con el acceso guardado en este equipo (ver sesionLocal.js).
+                if (!esErrorDeRed(errorLogin)) throw errorLogin;
+                const { perfil, token } = await entrarSinConexion(username, password);
+                if (token) {
+                    persistToken(token, 1 / 24);
+                    setAuthorizationHeader(token);
+                }
+                aplicarPerfil(perfil);
+                router.push('/');
+                return;
+            }
+            terminarSesionOffline();
 
             const res = await axios.get(endPoints.auth.profile);
             if (res.data.usuario.isBlock) {
                 throw new Error("El usuario esta deshabilitado. Comunicate con el administrador.");
             }
 
-            setUser(res.data.usuario);
-            setStoredUser(res.data.usuario);
-
-            const almacenes = sortWarehousesByName(res.data.almacenes);
-            setAlmacenByUser(almacenes);
-            setStoredWarehouses(almacenes);
-            setStoredTransporters(sortTransportersByName(res.data.transportadoras || []));
+            aplicarPerfil(res.data);
+            // Para poder volver a entrar sin internet en este equipo, y datos de las ultimas 2 semanas.
+            guardarAccesoOffline({ username, password, perfil: res.data, token: loginData?.token });
+            descargarPaquete().catch(() => {});
 
             router.push('/');
         } catch (e) {

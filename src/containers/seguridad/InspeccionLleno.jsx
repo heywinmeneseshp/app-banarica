@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "bootstrap/dist/css/bootstrap.min.css";
-import { FaCamera, FaCog, FaMinus, FaPlus } from "react-icons/fa";
+import { FaCamera, FaCog, FaImages, FaMinus, FaPlus, FaTimes } from "react-icons/fa";
 import Loader from "@components/shared/Loader";
 import { listarAlmacenes } from "@services/api/almacenes";
 import { listarCombos } from "@services/api/combos";
@@ -10,6 +10,9 @@ import { paginarListado } from "@services/api/listado";
 import { encontrarUnSerial, inspeccionAntinarcoticos } from "@services/api/seguridad";
 import { filterActiveContainerRows } from "@utils/contenedorEstado";
 import useFeedback from '@hooks/useFeedback';
+import { encolar, esErrorDeRed, hayConexion, revisarConflictos } from '@utils/offline/cola';
+import { buscarContenedoresPaquete, leerPaquete } from '@utils/offline/paquete';
+import { subirEvidencias } from '@services/api/googleDrive';
 
 const CONTAINER_LENGTH = 11;
 const INSPECCION_LLENO_ALERT_MODULE = "Inspeccion_lleno_alertas";
@@ -310,6 +313,11 @@ export default function InspeccionLLeno() {
   const [almacenes, setAlmacenes] = useState([]);
   const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(false);
+  // Fotos del contenedor (se suben a la carpeta de evidencias del Listado; sin internet quedan en la cola).
+  const [fotos, setFotos] = useState([]);
+  const [carpetaFotos, setCarpetaFotos] = useState("");
+  const camaraRef = useRef(null);
+  const galeriaRef = useRef(null);
   const [openAlertConfig, setOpenAlertConfig] = useState(false);
   const [validation, setValidation] = useState({ bolsa: true, contenedor: true });
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -369,8 +377,11 @@ export default function InspeccionLLeno() {
         setValidation((prev) => ({ ...prev, contenedor: uniqueContainers.length > 0 }));
       } catch (error) {
         console.error("Error al listar contenedores:", error);
-        setContenedores([]);
-        setValidation((prev) => ({ ...prev, contenedor: false }));
+        // Sin internet: contenedores del paquete offline (ultimas 2 semanas).
+        const filas = esErrorDeRed(error) ? await buscarContenedoresPaquete(code) : [];
+        const unicos = Array.from(new Map(filas.map((f) => [f.Contenedor.contenedor, f.Contenedor])).values());
+        setContenedores(unicos);
+        setValidation((prev) => ({ ...prev, contenedor: unicos.length > 0 }));
       }
     },
     [searchWindow]
@@ -483,7 +494,66 @@ export default function InspeccionLLeno() {
     closeScanner();
   }, [closeScanner, scannerTarget]);
 
+  useEffect(() => {
+    encontrarModulo('Google_drive_evidencias_listado')
+      .then((res) => {
+        const detalles = JSON.parse(res?.[0]?.detalles || '{}');
+        if (detalles?.carpetaID) setCarpetaFotos(detalles.carpetaID);
+      })
+      .catch(async () => {
+        const paquete = await leerPaquete();
+        if (paquete?.carpetaEvidencias) setCarpetaFotos(paquete.carpetaEvidencias);
+      });
+  }, []);
+
+  const agregarFotos = (lista) => {
+    const nuevas = Array.from(lista || []).filter((f) => /^image\//.test(f.type) && f.size <= 5 * 1024 * 1024);
+    if (nuevas.length < (lista?.length || 0)) notify("Algunas fotos no se agregaron: deben ser imagenes de maximo 5 MB.", { variant: 'warning' });
+    setFotos((prev) => [...prev, ...nuevas].slice(0, 20));
+  };
+
+  // Semana de la fecha de la inspeccion (del paquete offline; si no esta, semana ISO del ano).
+  const semanaDeFecha = useCallback(async (fecha) => {
+    const paquete = await leerPaquete();
+    const s = (paquete?.semanas || []).find((w) => String(w.fecha_inicio) <= fecha && String(w.fecha_fin) >= fecha);
+    if (s) return s.consecutivo;
+    const d = new Date(`${fecha || new Date().toISOString().slice(0, 10)}T12:00:00Z`);
+    const dia = (d.getUTCDay() + 6) % 7;
+    d.setUTCDate(d.getUTCDate() - dia + 3);
+    const primerJueves = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+    const semana = 1 + Math.round(((d - primerJueves) / 86400000 - 3 + ((primerJueves.getUTCDay() + 6) % 7)) / 7);
+    return `S${semana}-${d.getUTCFullYear()}`;
+  }, []);
+
+  // Sube las fotos del contenedor inspeccionado. Sin internet, subirEvidencias las deja en la cola.
+  const subirFotosContenedor = useCallback(async (contenedorCodigo) => {
+    if (!fotos.length) return null;
+    if (!carpetaFotos) {
+      notify("Las fotos no se subieron: la carpeta de evidencias no esta configurada.", { variant: 'warning', autoClose: false });
+      return null;
+    }
+    const fecha = formData.fecha || new Date().toISOString().slice(0, 10);
+    const fd = new FormData();
+    fd.append('semana', await semanaDeFecha(fecha));
+    fd.append('fecha', fecha);
+    fd.append('item', contenedorCodigo);
+    fd.append('contenedor', contenedorCodigo);
+    fd.append('finca_destino', 'Inspeccion lleno');
+    fd.append('carpetaID', carpetaFotos);
+    // El servidor busca la linea del Listado del contenedor (la marca con evidencia) y toma la semana
+    // real del embarque; la semana calculada arriba solo se usa si no la encuentra.
+    fd.append('resolver_listado', 'true');
+    fotos.forEach((f) => fd.append('fotos', f));
+    try {
+      return await subirEvidencias(fd);
+    } catch (error) {
+      notify(`La inspeccion quedo guardada, pero las fotos no se subieron: ${error.message}`, { variant: 'warning', autoClose: false });
+      return null;
+    }
+  }, [carpetaFotos, formData.fecha, fotos, notify, semanaDeFecha]);
+
   const resetForm = useCallback(() => {
+    setFotos([]);
     setFormData(createInitialFormData());
     setSections([]);
     setContenedores([]);
@@ -529,10 +599,64 @@ export default function InspeccionLLeno() {
     return inspectionIds.size;
   }, []);
 
+  // Sin internet: la inspeccion queda en la cola offline y se envia sola al volver la conexion.
+  // El kit y las inspecciones previas los revisa el servidor al recibirla.
+  const guardarSinConexion = useCallback(async (clave) => {
+    const selectedContainer = contenedores.find(
+      (item) => item?.contenedor === String(formData.contenedor || "").trim().toUpperCase()
+    );
+    if (!selectedContainer) {
+      setValidation((prev) => ({ ...prev, contenedor: false }));
+      throw new Error("Selecciona un contenedor valido del listado.");
+    }
+    if (!String(formData.bolsa || "").trim()) throw new Error("Escribe el kit (bolsa).");
+    // Varias inspecciones sin internet: el kit no puede usarse dos veces; se avisa si el contenedor se repite.
+    const choque = await revisarConflictos({ tipo: 'inspeccionLleno', contenedor: selectedContainer.contenedor, seriales: [formData.bolsa] });
+    if (choque.repetidos.length) {
+      throw new Error(`El kit ya esta en otra operacion guardada sin internet: ${choque.repetidos.join(', ')}`);
+    }
+    if (choque.mismoContenedor && !window.confirm(`El contenedor ${selectedContainer.contenedor} ya tiene una inspeccion de lleno guardada sin internet. ¿Guardar otra?`)) {
+      throw new Error("Inspeccion no guardada.");
+    }
+    const usuario = JSON.parse(localStorage.getItem("usuario") || "{}");
+    await encolar({
+      id: clave,
+      tipo: 'inspeccionLleno',
+      descripcion: `${selectedContainer.contenedor} · kit ${String(formData.bolsa).trim().toUpperCase()}`,
+      payload: {
+        formulario: {
+          ...formData,
+          bolsa: String(formData.bolsa || "").trim().toUpperCase(),
+          contenedor: selectedContainer.contenedor,
+          consecutivo: selectedContainer.id || null,
+          id_usuario: usuario.id
+        },
+        rechazos: sections
+      }
+    });
+    await subirFotosContenedor(selectedContainer.contenedor);
+    notify(`Sin internet: la inspeccion${fotos.length ? ` y ${fotos.length} foto(s)` : ''} quedaron guardadas en este equipo y se enviaran solas al volver la conexion.`, { variant: 'warning', autoClose: false });
+    resetForm();
+  }, [contenedores, formData, fotos.length, notify, resetForm, sections, subirFotosContenedor]);
+
   const handleSubmit = useCallback(async (event) => {
     event.preventDefault();
     setLoading(true);
 
+    if (!hayConexion()) {
+      try {
+        await guardarSinConexion();
+      } catch (error) {
+        notify(error.message || "No fue posible guardar la inspeccion.", { variant: 'danger', autoClose: false });
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    // Clave anti-duplicados desde el primer intento: si el envio se corta y se guarda en la cola, se
+    // reutiliza la misma, asi el servidor no la registra dos veces.
+    const clave = (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
     try {
       const selectedContainer = await validateForm();
       const usuario = JSON.parse(localStorage.getItem("usuario") || "{}");
@@ -561,7 +685,8 @@ export default function InspeccionLLeno() {
           consecutivo: selectedContainer.id,
           id_usuario: usuario.id
         },
-        sections
+        sections,
+        clave
       );
 
       if (!isSuperAdmin && response?.pending_approval) {
@@ -569,13 +694,28 @@ export default function InspeccionLLeno() {
       } else {
         notify(response?.message || "Datos cargados con exito", { variant: 'success' });
       }
+      const fotosRes = await subirFotosContenedor(selectedContainer.contenedor);
+      if (fotosRes?.offline) {
+        notify("Las fotos quedaron guardadas en este equipo y se subiran al volver la conexion.", { variant: 'warning', autoClose: false });
+      } else if (fotosRes) {
+        notify(`Se subieron ${fotos.length} foto(s) del contenedor.`, { variant: 'success' });
+      }
       resetForm();
     } catch (error) {
+      // Se cayo la conexion antes de guardar: se ofrece dejarla en la cola offline.
+      if (esErrorDeRed(error) && window.confirm("Se perdio la conexion. ¿Guardar la inspeccion en este equipo para enviarla cuando vuelva internet?")) {
+        try {
+          await guardarSinConexion(clave);
+        } catch (errorCola) {
+          notify(errorCola.message || "No fue posible guardar la inspeccion.", { variant: 'danger', autoClose: false });
+        }
+        return;
+      }
       notify(error.message || "No fue posible guardar la inspeccion.", { variant: 'danger', autoClose: false });
     } finally {
       setLoading(false);
     }
-  }, [confirm, countFullInspections, formData, notify, resetForm, sections, validateForm]);
+  }, [confirm, countFullInspections, formData, fotos.length, guardarSinConexion, notify, resetForm, sections, subirFotosContenedor, validateForm]);
 
   useEffect(() => {
     const initializeData = async () => {
@@ -890,6 +1030,44 @@ export default function InspeccionLLeno() {
                     </div>
                   </div>
                 )}
+
+                <div className="col-12">
+                  <div className="border rounded-3 p-3">
+                    <div className="d-flex justify-content-between align-items-center mb-2">
+                      <strong>Fotos del contenedor ({fotos.length}/20)</strong>
+                      <div className="d-flex gap-2">
+                        <button type="button" className="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1"
+                          onClick={() => camaraRef.current?.click()} disabled={fotos.length >= 20}>
+                          <FaCamera /> Tomar foto
+                        </button>
+                        <button type="button" className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1"
+                          onClick={() => galeriaRef.current?.click()} disabled={fotos.length >= 20}>
+                          <FaImages /> Galeria
+                        </button>
+                      </div>
+                    </div>
+                    <input ref={camaraRef} type="file" accept="image/*" capture="environment" className="d-none"
+                      onChange={(e) => { agregarFotos(e.target.files); e.target.value = ''; }} />
+                    <input ref={galeriaRef} type="file" accept="image/*" multiple className="d-none"
+                      onChange={(e) => { agregarFotos(e.target.files); e.target.value = ''; }} />
+                    {fotos.length === 0 ? (
+                      <div className="small text-muted">Opcional. Se suben al guardar la inspeccion (sin internet quedan guardadas y se suben despues).</div>
+                    ) : (
+                      <div className="d-flex flex-wrap gap-2">
+                        {fotos.map((f, i) => (
+                          <div key={`${f.name}-${i}`} className="position-relative" style={{ width: 84, height: 84 }}>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={URL.createObjectURL(f)} alt={`Foto ${i + 1}`} className="rounded border w-100 h-100" style={{ objectFit: 'cover' }} />
+                            <button type="button" className="btn btn-sm btn-dark position-absolute top-0 end-0 p-0 px-1 lh-1"
+                              aria-label="Quitar foto" onClick={() => setFotos((prev) => prev.filter((_, j) => j !== i))}>
+                              <FaTimes size={10} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
 
                 <div className="col-12">
                   <div className="input-group">

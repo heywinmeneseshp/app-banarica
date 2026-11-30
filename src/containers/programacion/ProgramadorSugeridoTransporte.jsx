@@ -429,6 +429,12 @@ export default function ProgramadorSugeridoTransporte({ ubicaciones, vehiculos, 
     )) {
       return;
     }
+    // Regenerar sin perder trabajo: lo asignado a mano (vehiculos, conductores, seriales, contenedor)
+    // se pasa a las lineas nuevas que coincidan (misma fecha, Booking, proceso y finca).
+    const conservar = sugeridoBorrador.length > 0 && window.confirm(
+      '¿Conservar los vehiculos, conductores, seriales y contenedores ya asignados en las lineas que sigan existiendo?'
+    );
+    const anteriores = conservar ? new Map(sugeridoBorrador.map((f) => [f.id, f])) : new Map();
     setGenerandoSugerido(true);
     try {
       const [filasCorte, configAlmacenRes, configMovimientoRes] = await Promise.all([
@@ -568,7 +574,19 @@ export default function ProgramadorSugeridoTransporte({ ubicaciones, vehiculos, 
         (a, b) => String(a.fecha).localeCompare(String(b.fecha)) || String(a.booking).localeCompare(String(b.booking))
       );
 
-      setSugeridoBorrador(borrador);
+      const borradorFinal = !anteriores.size ? borrador : borrador.map((fila) => {
+        const previa = anteriores.get(fila.id);
+        if (!previa) return fila;
+        return {
+          ...fila,
+          vehiculo: previa.vehiculo, vehiculoId: previa.vehiculoId,
+          conductor: previa.conductor, conductorId: previa.conductorId,
+          otrosVehiculos: previa.otrosVehiculos || [],
+          seriales: previa.seriales || [],
+          contenedor: previa.contenedor && previa.contenedor !== DEMO_CONTENEDOR ? previa.contenedor : fila.contenedor,
+        };
+      });
+      setSugeridoBorrador(borradorFinal);
       limpiarFiltrosBorrador();
       setShowSemanaModal(false);
       setShowSugeridoModal(true);
@@ -1364,6 +1382,12 @@ export default function ProgramadorSugeridoTransporte({ ubicaciones, vehiculos, 
           <span className="me-auto small text-muted">
             El borrador se guarda solo en este equipo hasta que lo envie o lo descarte.
           </span>
+          {sugeridoBorrador.length > 0 && semanaSugerido && (
+            <Button variant="outline-primary" size="sm" onClick={generarSugerido} disabled={generandoSugerido}
+              title="Vuelve a armar el borrador con la Programacion de Corte actual (puede conservar lo ya asignado)">
+              {generandoSugerido ? 'Regenerando...' : 'Regenerar'}
+            </Button>
+          )}
           {sugeridoBorrador.length > 0 && (
             <Button variant="outline-danger" size="sm" onClick={descartarBorrador}>Descartar borrador</Button>
           )}

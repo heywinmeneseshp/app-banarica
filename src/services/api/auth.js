@@ -60,6 +60,10 @@ const fetchAuthenticatedProfile = async (token = getToken()) => {
     // En "Ver como" se pide el perfil del usuario observado, no el del administrador.
     const viewAs = getViewAs();
     const response = await axios.get(viewAs ? endPoints.auth.profileOf(viewAs.username) : endPoints.auth.profile);
+    // Perfil real del servidor (no el guardado sin conexion): revisa si hay que olvidar el acceso offline.
+    if (!viewAs && !response.offline) {
+        import('@utils/offline/sesionLocal').then((m) => m.revisarAccesoOffline(response.data)).catch(() => {});
+    }
     return response.data;
 };
 

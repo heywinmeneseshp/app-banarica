@@ -271,6 +271,10 @@ const endPoints = {
         destinatarios: `${API}/api/${VERSION}/comunicados/destinatarios`,
         misMensajes: `${API}/api/${VERSION}/comunicados/mis-mensajes`,
     },
+    llenadoPuerto: {
+        registrar: `${API}/api/${VERSION}/llenado-puerto/registrar`,
+        catalogos: (semanas) => `${API}/api/${VERSION}/llenado-puerto/catalogos${semanas ? `?semanas=${semanas}` : ''}`,
+    },
     programacionCorte: {
         list: `${API}/api/${VERSION}/programacion-corte`,
         cargar: `${API}/api/${VERSION}/programacion-corte/cargar`,

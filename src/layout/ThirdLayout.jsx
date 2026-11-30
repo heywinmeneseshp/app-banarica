@@ -2,7 +2,8 @@ import React, { useCallback, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import { useAuth } from '@hooks/useAuth';
 import { fetchAuthenticatedProfile, syncSessionFromProfile } from '@services/api/auth';
-import { getStoredWarehouses, getToken } from 'utils/session';
+import { getStoredUser, getStoredWarehouses, getToken } from 'utils/session';
+import { esErrorDeRed } from '@utils/offline/cola';
 import Footer from "@components/shared/Footer/Footer";
 import Header from '@components/shared/Header/Header';
 
@@ -30,6 +31,13 @@ export default function ThirdLayout({ children }) {
             setUser(usuario);
             setAlmacenByUser(getStoredWarehouses());
         } catch (error) {
+            // Sin internet (y sin perfil guardado): se sigue con el usuario guardado en el equipo.
+            const guardado = getStoredUser();
+            if (esErrorDeRed(error) && guardado) {
+                setUser(guardado);
+                setAlmacenByUser(getStoredWarehouses());
+                return;
+            }
             console.error("Error al obtener el perfil del usuario:", error);
             router.replace('/login');
         }

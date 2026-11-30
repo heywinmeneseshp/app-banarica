@@ -148,6 +148,16 @@ export function useEvidencias({ evidenciasDriveFolderId, updateLocalRow, setAler
       });
 
       const resultado = await subirEvidencias(formData);
+      if (resultado?.offline) {
+        setAlert({
+          active: true,
+          mensaje: `Sin internet: ${evidenciaFiles.length} foto(s) quedaron guardadas en este equipo y se subiran solas al volver la conexion.`,
+          color: 'warning',
+          autoClose: false,
+        });
+        setEvidenciaFiles([]);
+        return;
+      }
       const payload = resultado?.data || resultado || {};
       const totalFotos = payload.totalFotos || payload.fotos?.length || evidenciaFiles.length;
 

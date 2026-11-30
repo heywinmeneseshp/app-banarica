@@ -5,6 +5,7 @@ import { LiaUndoAltSolid } from "react-icons/lia";
 import { useAuth } from "@hooks/useAuth";
 import useFeedback from '@hooks/useFeedback';
 import { crearInspeccionVacio, encontrarUnSerial } from "@services/api/seguridad";
+import { encolar, esErrorDeRed, hayConexion, revisarConflictos } from "@utils/offline/cola";
 import { filtrarSemanasRangoProgramador } from "@services/api/semanas";
 import { encontrarModulo } from "@services/api/configuracion";
 import endPoints from "@services/api";
@@ -714,6 +715,10 @@ export default function InspeccionVacio() {
       return { success: false };
     }
 
+    if (!hayConexion()) {
+      return { success: true, seriales: Array.from(serialMap.keys()), offline: true };
+    }
+
     try {
       const verificationResults = await Promise.all(
         Array.from(serialMap.keys()).map(async (serial) => {
@@ -769,6 +774,9 @@ export default function InspeccionVacio() {
         seriales: verificationResults.map((item) => item.serial)
       };
     } catch (error) {
+      if (esErrorDeRed(error)) {
+        return { success: true, seriales: Array.from(serialMap.keys()), offline: true };
+      }
       notify(`Error al verificar seriales: ${error.message}`, { variant: 'danger', autoClose: false });
       return { success: false, error };
     }
@@ -859,11 +867,12 @@ export default function InspeccionVacio() {
           label
         }));
 
-      const { success, seriales } = await verificarSeriales(serialesList);
+      const { success, seriales, offline } = await verificarSeriales(serialesList);
       if (!success) {
         setStateValue("loading", false);
         return;
       }
+      let guardadaSinConexion = false;
 
       try {
         const fullObservations = buildInspectionSummary({
@@ -873,7 +882,8 @@ export default function InspeccionVacio() {
           foodValidationResult
         });
 
-        const response = await crearInspeccionVacio({
+        const clave = (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+        const cuerpo = {
           fecha: formValues.fecha || getCurrentDate(),
           contenedor: normalizeUppercase(formValues.contenedor),
           observaciones: fullObservations,
@@ -884,9 +894,44 @@ export default function InspeccionVacio() {
           agente:
             [user?.nombre, user?.apellido].filter(Boolean).join(" ").trim() || user?.username || "Sistema",
           zona: "Inspeccion vacio"
-        });
+        };
+        const encolarInspeccion = async () => {
+          // Varias inspecciones sin internet: un serial no puede ir en dos, y se avisa si el contenedor se repite.
+          const choque = await revisarConflictos({ tipo: 'inspeccionVacio', contenedor: cuerpo.contenedor, seriales: cuerpo.seriales });
+          if (choque.repetidos.length) {
+            throw new Error(`Estos seriales ya estan en otra inspeccion guardada sin internet:\n${choque.repetidos.join('\n')}`);
+          }
+          if (choque.mismoContenedor && !window.confirm(`El contenedor ${cuerpo.contenedor} ya tiene una inspeccion de vacio guardada sin internet. ¿Guardar otra?`)) {
+            throw new Error('Inspeccion no guardada.');
+          }
+          return encolar({
+            id: clave,
+          tipo: 'inspeccionVacio',
+          descripcion: `${cuerpo.contenedor} · ${cuerpo.fecha}`,
+          payload: cuerpo,
+          });
+        };
 
-        notify(response?.message || "Guardado exitoso.", { variant: 'success' });
+        let response;
+        if (offline || !hayConexion()) {
+          await encolarInspeccion();
+          guardadaSinConexion = true;
+        } else {
+          try {
+            response = await crearInspeccionVacio(cuerpo, clave);
+          } catch (errorEnvio) {
+            if (!esErrorDeRed(errorEnvio)) throw errorEnvio;
+            await encolarInspeccion();
+            guardadaSinConexion = true;
+          }
+        }
+
+        notify(
+          guardadaSinConexion
+            ? "Sin internet: la inspeccion quedo guardada en este equipo y se enviara sola al volver la conexion."
+            : (response?.message || "Guardado exitoso."),
+          { variant: guardadaSinConexion ? 'warning' : 'success', autoClose: !guardadaSinConexion }
+        );
 
         setState((prev) => ({
           ...prev,

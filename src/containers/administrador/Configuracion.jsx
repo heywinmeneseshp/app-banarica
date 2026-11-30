@@ -15,6 +15,7 @@ import { runPasswordPolicy } from '@services/api/auth';
 import { Container, Form, InputGroup } from 'react-bootstrap';
 import { useAuth } from "@hooks/useAuth";
 import useFeedback from '@hooks/useFeedback';
+import MenuMovilConfig from '@components/administrador/MenuMovilConfig';
 // CSS
 import styles from '@styles/NuevoCombo.module.css';
 import styles1 from '@styles/Config.module.css';
@@ -829,6 +830,12 @@ export default function Configuracion({ setOpen }) {
                             </div>
                         </div>
                     </Container>
+
+                    {isSuperAdmin && (
+                        <Container>
+                            <MenuMovilConfig />
+                        </Container>
+                    )}
 
                     <div className={styles.contenedor3}>
                         <button

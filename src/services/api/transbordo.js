@@ -1,19 +1,23 @@
 import axios from 'axios';
 import endPoints from './index';
 
-const agregarTransbordo = async (Transbordo) => {
+// clave (opcional): X-Idempotency-Key, para que un reintento no registre el transbordo dos veces.
+const agregarTransbordo = async (Transbordo, clave) => {
     const config = {
         headers: {
             accept: 'application/json',
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            ...(clave ? { 'X-Idempotency-Key': clave } : {}),
         }
     };
     try {
         const url = endPoints.Transbordo.create;
         const response = await axios.post(url, Transbordo, config);
         return response.data;
-    } catch {
-        alert("Error al crear Transbordo");
+    } catch (error) {
+        // Sin conexion: se relanza para que la pantalla lo guarde en la cola offline.
+        if (!error?.response) throw error;
+        alert(error?.response?.data?.message || "Error al crear Transbordo");
     }
 };
 

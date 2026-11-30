@@ -6,18 +6,19 @@ import Loader from '@components/shared/Loader';
 import { filtrarSemanasRangoProgramador } from '@services/api/semanas';
 import { encontrarModulo } from '@services/api/configuracion';
 import { paginarEmbarques } from '@services/api/embarques';
-import { actualizarListado, duplicarListado, paginarListado } from '@services/api/listado';
+import { paginarListado } from '@services/api/listado';
 import { listarAlmacenes } from "@services/api/almacenes";
 import { listarCombos } from '@services/api/combos';
-import { encontrarUnSerial, usarSeriales, crearInspeccionVacio } from '@services/api/seguridad';
-import { listarMotivoDeUso } from '@services/api/motivoDeUso';
+import { encontrarUnSerial } from '@services/api/seguridad';
 import { listarMotivoDeRechazo } from '@services/api/motivoDeRechazo';
-import { agregarRechazo } from '@services/api/rechazos';
 import { subirEvidencias } from '@services/api/googleDrive';
 import { filterActiveContainerRows, getLatestContainerRowByCode, getUniqueLatestContainerRowsByCode } from '@utils/contenedorEstado';
 import InsumoInspeccVacio from "@components/seguridad/InsumoInspeccVacio";
+import { encolar, esErrorDeRed, hayConexion, revisarConflictos } from '@utils/offline/cola';
+import { registrarLlenado } from '@services/api/llenadoPuerto';
+import { comprimirImagen } from '@utils/comprimirImagen';
+import { buscarContenedoresPaquete, embarquesPaquete, leerPaquete } from '@utils/offline/paquete';
 
-const MOTIVO_LLENADO_CONTENEDOR = "Lleneado de contenedor";
 const MODULO_INSUMOS_LLENADO = "Insumos_llenado_contenedor";
 const EVIDENCIA_MAX_FILES = 20;
 const EVIDENCIA_MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -133,6 +134,19 @@ const FormularioDinamico = () => {
       });
     } catch (error) {
       console.error("Error al cargar datos iniciales del llenado:", error);
+      // Sin internet: datos del paquete offline (ultimas 2 semanas).
+      const paquete = await leerPaquete();
+      if (paquete) {
+        setInsumosConfig((paquete.insumos || []).map((i) => ({ id: i.id, consecutivo: i.id, name: i.nombre })));
+        if (paquete.carpetaEvidencias) setEvidenciaDriveFolderId(paquete.carpetaEvidencias);
+        setOptions({
+          semanas: (paquete.semanas || []).map((w) => w.consecutivo),
+          productos: paquete.productos || [],
+          motivosRechazo: (paquete.motivosRechazo || []).map((m) => ({ id: m.id, motivo_rechazo: m.nombre })),
+          almacenes: paquete.almacenes || [],
+          almacenByUser: JSON.parse(localStorage.getItem("almacenByUser") || "[]")
+        });
+      }
     }
   }, [parseDetalles]);
 
@@ -148,9 +162,10 @@ const FormularioDinamico = () => {
 
     paginarEmbarques(1, 1000, { semana: filtros.semana })
       .then((res) => setEmbarquesObject(res.data || []))
-      .catch((error) => {
+      .catch(async (error) => {
         console.error("Error al cargar embarques:", error);
-        setEmbarquesObject([]);
+        // Sin internet: embarques del paquete offline.
+        setEmbarquesObject(esErrorDeRed(error) ? await embarquesPaquete(filtros.semana) : []);
       });
   }, [filtros.semana]);
 
@@ -177,10 +192,13 @@ const FormularioDinamico = () => {
         setContenedores(uniqueContenedores);
         setSelectedContenedor(getLatestContainerRowByCode(uniqueContenedores, filtros.contenedor));
       })
-      .catch((error) => {
+      .catch(async (error) => {
         console.error("Error al cargar contenedores:", error);
-        setContenedores([]);
-        setSelectedContenedor(null);
+        // Sin internet: contenedores del paquete offline.
+        const filas = esErrorDeRed(error) ? await buscarContenedoresPaquete(filtros.contenedor) : [];
+        const unicos = getUniqueLatestContainerRowsByCode(filterActiveContainerRows(filas));
+        setContenedores(unicos);
+        setSelectedContenedor(getLatestContainerRowByCode(unicos, filtros.contenedor));
       });
   }, [filtros.contenedor, fechaInicial, fechaFinal]);
 
@@ -298,9 +316,11 @@ const FormularioDinamico = () => {
       formData.append('carpetaID', evidenciaDriveFolderId);
       evidenciaFiles.forEach((file) => formData.append('fotos', file));
 
-      await subirEvidencias(formData);
+      const resultadoFotos = await subirEvidencias(formData);
 
-      window.alert(`Se subieron ${evidenciaFiles.length} fotos exitosamente.`);
+      window.alert(resultadoFotos?.offline
+        ? `Sin internet: ${evidenciaFiles.length} foto(s) quedaron guardadas en este equipo y se subiran solas al volver la conexion.`
+        : `Se subieron ${evidenciaFiles.length} fotos exitosamente.`);
       setEvidenciaFiles([]);
     } catch (error) {
       window.alert(error.message || "No fue posible subir las evidencias.");
@@ -309,160 +329,151 @@ const FormularioDinamico = () => {
     }
   };
 
+  // Datos del llenado en el formato de POST /llenado-puerto/registrar (una sola llamada que hace
+  // todo en el servidor, en una transaccion, y que no se registra dos veces gracias al uuid).
+  const armarDatosLlenado = ({ crearContenedor = true } = {}) => {
+    const getVal = (id) => inputsRef.current[id]?.value || filtros[id];
+    const contenedorCod = normalizeCode(getVal('contenedor'));
+    const bookingCod = normalizeCode(getVal('booking'));
+    const fecha = inputsRef.current.fecha?.value || today;
+    if (sectionsProduct.length === 0 && sectionsRechazo.length === 0) {
+      throw new Error("Agrega al menos una caja recibida o un rechazo antes de guardar");
+    }
+    if (!filtros.semana || !bookingCod || !contenedorCod) {
+      throw new Error("Completa semana, booking y contenedor.");
+    }
+    if (!/^[A-Za-z]{4}\d{7}$/.test(contenedorCod) && !selectedContenedor) {
+      throw new Error("El contenedor debe tener el formato ABCD1234567 (4 letras y 7 numeros)");
+    }
+    const seriales = serialFields
+      .map((item) => inputsRef.current[`serial_${item.consecutivo || item.id}`]?.value?.trim() || '')
+      .filter(Boolean);
+    return {
+      uuid: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+      semana: filtros.semana,
+      fecha,
+      booking: bookingCod,
+      contenedor: contenedorCod,
+      // El servidor solo lo crea si de verdad no existe.
+      crearContenedor,
+      productos: sectionsProduct.map((sec) => ({ productor: sec.cod_productor, producto: sec.producto, cajas: Number(sec.totalCajas) })),
+      rechazos: sectionsRechazo.map((sec) => ({
+        cod_productor: sec.cod_productor, producto: sec.producto, cajas: Number(sec.totalCajas), pallet: sec.pallet, motivo: sec.motivo_rechazo,
+      })),
+      seriales,
+    };
+  };
+
+  const limpiarLlenado = () => {
+    setSectionsProduct([]);
+    setSectionsRechazo([]);
+    setEvidenciaFiles([]);
+    Object.keys(inputsRef.current).filter((k) => k.startsWith('serial_')).forEach((k) => {
+      if (inputsRef.current[k]) inputsRef.current[k].value = '';
+    });
+  };
+
+  // Sin internet: el llenado completo (cajas, rechazos, seriales y fotos) queda en la cola offline y
+  // se registra solo al volver la conexion. Si ya se intento enviar, se reutiliza el mismo uuid.
+  const guardarSinConexion = async (datosPrevios = null) => {
+    const datos = datosPrevios || armarDatosLlenado();
+    const choque = await revisarConflictos({ tipo: 'llenado', contenedor: datos.contenedor, seriales: datos.seriales });
+    if (choque.repetidos.length) {
+      throw new Error(`Estos seriales ya estan en otra operacion guardada sin internet:\n${choque.repetidos.join('\n')}`);
+    }
+    if (choque.mismoContenedor && !window.confirm(`El contenedor ${datos.contenedor} ya tiene un llenado guardado sin internet. ¿Guardar otro?`)) {
+      throw new Error("Llenado no guardado.");
+    }
+    await encolar({
+      tipo: 'llenado',
+      descripcion: `${datos.contenedor} · ${datos.booking}`,
+      payload: {
+        datos,
+        meta: {
+          carpetaID: evidenciaDriveFolderId,
+          finca: selectedContenedor?.almacen?.consecutivo || selectedContenedor?.almacen?.nombre || '',
+        },
+      },
+      archivos: await Promise.all(evidenciaFiles.map(async (file) => {
+        const f = await comprimirImagen(file);
+        return { nombre: f.name, blob: f };
+      })),
+    });
+    window.alert("Sin internet: el llenado quedo guardado en este equipo y se enviara solo cuando vuelva la conexion (ver el indicador abajo a la derecha).");
+    limpiarLlenado();
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
 
-    const getVal = (id) => inputsRef.current[id]?.value || filtros[id];
+    if (!hayConexion()) {
+      try {
+        await guardarSinConexion();
+      } catch (error) {
+        window.alert(error.message || "No fue posible guardar el llenado sin conexion");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
 
+    let datos = null;
     try {
-      if (sectionsProduct.length === 0 && sectionsRechazo.length === 0) {
-        throw new Error("Agrega al menos una caja recibida o un rechazo antes de guardar");
+      datos = armarDatosLlenado({ crearContenedor: false });
+
+      // Avisos previos con internet (igual que antes): seriales que no existen y contenedor nuevo.
+      const serialesNoDisponibles = [];
+      for (const item of serialFields) {
+        const value = inputsRef.current[`serial_${item.consecutivo || item.id}`]?.value?.trim();
+        if (!value) continue;
+        const res = await encontrarUnSerial({ bag_pack: value, available: [true] });
+        if (!res?.[0]) serialesNoDisponibles.push(`${capitalizarPrimeraLetra(item.name)} "${value}"`);
+      }
+      for (const texto of serialesNoDisponibles) {
+        if (!window.confirm(`El ${texto} no existe o ya fue usado. ¿Continuar?`)) return;
       }
 
-      const serialesIngresados = serialFields
-        .map((item) => ({
-          key: capitalizarPrimeraLetra(item.name),
-          value: inputsRef.current[`serial_${item.consecutivo || item.id}`]?.value?.trim() || ''
-        }))
-        .filter((item) => item.value);
-
-      const serialesVerificados = await Promise.all(
-        serialesIngresados.map(async ({ key, value }) => {
-          const res = await encontrarUnSerial({ bag_pack: value, available: [true] });
-          return { key, value, exists: Boolean(res?.[0]) };
-        })
-      );
-
-      for (const { key, value, exists } of serialesVerificados) {
-        if (!exists && !window.confirm(`El ${key} "${value}" no existe. ¿Continuar?`)) {
-          return;
-        }
+      if (!embarquesObjet.some((item) => normalizeCode(item.bl) === datos.booking)) {
+        throw new Error("Booking no válido");
       }
 
-      const user = JSON.parse(localStorage.getItem("usuario") || "{}");
-      const bookingIngresado = normalizeCode(getVal('booking'));
-      const contenedorIngresado = normalizeCode(getVal('contenedor'));
-
-      const id_embarque = embarquesObjet.find(
-        (item) => normalizeCode(item.bl) === bookingIngresado
-      )?.id;
-
-      let itemContenedor = selectedContenedor;
-
-      if (!itemContenedor && contenedorIngresado) {
+      let existe = Boolean(selectedContenedor);
+      if (!existe) {
         const exactMatch = await paginarListado(1, 25, {
           fecha_inicial: fechaInicial,
           fecha_final: fechaFinal,
           habilitado: true,
-          contenedor: contenedorIngresado
+          contenedor: datos.contenedor
         });
-
-        const rows = filterActiveContainerRows(exactMatch?.data || []);
-        itemContenedor = getLatestContainerRowByCode(rows, contenedorIngresado);
+        existe = Boolean(getLatestContainerRowByCode(filterActiveContainerRows(exactMatch?.data || []), datos.contenedor));
       }
-
-      if (!id_embarque) {
-        throw new Error("Booking no válido");
-      }
-
-      if (!itemContenedor && contenedorIngresado) {
-        const formatoValido = /^[A-Za-z]{4}\d{7}$/.test(contenedorIngresado);
-        if (!formatoValido) {
+      if (!existe) {
+        if (!/^[A-Za-z]{4}\d{7}$/.test(datos.contenedor)) {
           throw new Error("El contenedor debe tener el formato ABCD1234567 (4 letras y 7 numeros)");
         }
-
-        const confirmarCreacion = window.confirm(
-          `El contenedor "${contenedorIngresado}" no existe. ¿Desea crearlo para continuar con el llenado?`
-        );
-        if (!confirmarCreacion) {
-          return;
-        }
-
-        const ahora = new Date();
-        const horaActual = [
-          String(ahora.getHours()).padStart(2, '0'),
-          String(ahora.getMinutes()).padStart(2, '0'),
-          String(ahora.getSeconds()).padStart(2, '0')
-        ].join(':');
-
-        const resCrear = await crearInspeccionVacio({
-          fecha: inputsRef.current.fecha?.value || today,
-          contenedor: contenedorIngresado,
-          observaciones: 'Contenedor creado desde el modulo de Llenado de Contenedores',
-          seriales: [],
-          semana: filtros.semana,
-          hora_inicio: horaActual,
-          hora_fin: horaActual,
-          agente:
-            [user?.nombre, user?.apellido].filter(Boolean).join(" ").trim()
-            || user?.username
-            || "Sistema",
-          zona: "Inspeccion vacio"
-        });
-
-        itemContenedor = resCrear?.data?.listado || null;
-
-        if (!itemContenedor) {
-          throw new Error("No fue posible crear el contenedor. Verifica la semana y vuelve a intentar.");
-        }
+        if (!window.confirm(`El contenedor "${datos.contenedor}" no existe. ¿Desea crearlo para continuar con el llenado?`)) return;
+        datos.crearContenedor = true;
       }
 
-      if (!itemContenedor) {
-        throw new Error("Booking o contenedor no válido");
-      }
-
-      await Promise.all([
-        ...sectionsProduct.map(async (sec, index) => {
-const payload = {
-            fecha: inputsRef.current.fecha?.value || today,
-            id_embarque,
-            id_contenedor: itemContenedor.id_contenedor,
-            id_lugar_de_llenado: sec.cod_productor,
-            id_producto: sec.producto,
-            cajas_unidades: sec.totalCajas,
-            habilitado: true
-          };
-
-          if (index === 0) {
-            return actualizarListado(itemContenedor.id, payload);
-          }
-
-          const duplicado = await duplicarListado(itemContenedor.id);
-          return actualizarListado(duplicado.id, payload);
-        }),
-        ...sectionsRechazo.map((sec) =>
-          agregarRechazo({
-            id_producto: sec.producto,
-            id_motivo_de_rechazo: sec.motivo_rechazo,
-            cantidad: sec.totalCajas,
-            serial_palet: sec.pallet,
-            cod_productor: sec.cod_productor,
-            id_contenedor: itemContenedor.id_contenedor,
-            id_usuario: user.id,
-            fecha_rechazo: inputsRef.current.fecha?.value || today
-          })
-        )
-      ]);
-
-      if (serialesVerificados.length > 0) {
-        const motivos = await listarMotivoDeUso();
-        const motivo = motivos.find((m) => m.motivo_de_uso === MOTIVO_LLENADO_CONTENEDOR);
-
-        await usarSeriales(
-          filtros.semana,
-          inputsRef.current.fecha?.value || today,
-          serialesVerificados.map((item) => item.value),
-          itemContenedor.id_contenedor,
-          user.id,
-          motivo
-        );
-      }
-
-      window.alert("¡Éxito!");
+      // Todo en una sola llamada: o se guarda completo o no se guarda nada.
+      const resultado = await registrarLlenado(datos);
+      const avisos = (resultado?.avisos || []).length ? `\n\nAvisos:\n${resultado.avisos.join('\n')}` : '';
+      window.alert(`¡Éxito!${resultado?.contenedorCreado ? ` Se creo el contenedor ${datos.contenedor}.` : ''}${avisos}`);
       window.location.reload();
     } catch (error) {
-      window.alert(error.message || "No fue posible guardar el llenado");
+      if (datos && esErrorDeRed(error)) {
+        if (window.confirm("Se perdio la conexion. ¿Guardar el llenado en este equipo para enviarlo cuando vuelva internet?")) {
+          try {
+            // Mismo uuid: si el servidor alcanzo a registrarlo, al reenviarlo no se duplica.
+            await guardarSinConexion({ ...datos, crearContenedor: true });
+          } catch (errorCola) {
+            window.alert(errorCola.message || "No fue posible guardar el llenado sin conexion");
+          }
+        }
+        return;
+      }
+      window.alert(error?.response?.data?.message || error.message || "No fue posible guardar el llenado");
     } finally {
       setLoading(false);
     }

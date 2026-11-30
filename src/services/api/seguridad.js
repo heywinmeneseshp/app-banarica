@@ -215,15 +215,22 @@ const exportarArticulosConSerial = async (updatedSeriales, cons_almacen, cons_mo
     });
 };
 
-const inspeccionAntinarcoticos = async (Formulario, rechazos) => {
+// clave (opcional): X-Idempotency-Key. Si el envio se repite con la misma clave (p. ej. se corto
+// la senal y se reintenta desde la cola offline), el servidor no registra la inspeccion dos veces.
+const conClave = (config, clave) => (clave ? { ...config, headers: { ...config.headers, 'X-Idempotency-Key': clave } } : config);
+const esDeRed = (error) => Boolean(error) && !error.response;
+
+const inspeccionAntinarcoticos = async (Formulario, rechazos, clave) => {
     try {
         const response = await axios.post(
             endPoints.seguridad.inspeccionAntinarcoticos,
             { formulario: Formulario, rechazos: rechazos },
-            buildConfig()
+            conClave(buildConfig(), clave)
         );
         return response.data;
     } catch (error) {
+        // Sin conexion: se relanza tal cual para que la pantalla pueda guardarla en la cola offline.
+        if (esDeRed(error)) throw error;
         // No alertar aca — el componente que llama ya muestra el error via
         // notify() en su catch; alertar en los dos lados duplicaba el aviso
         // (uno con el mensaje real, otro con el generico de axios). Se
@@ -305,11 +312,12 @@ const rechazarInspeccionLleno = async (body) => {
     }
 };
 
-const crearInspeccionVacio = async (body) => {
+const crearInspeccionVacio = async (body, clave) => {
     try {
-        const response = await axios.post(endPoints.seguridad.inspeccionVacio, body, buildConfig());
+        const response = await axios.post(endPoints.seguridad.inspeccionVacio, body, conClave(buildConfig(), clave));
         return response.data;
     } catch (error) {
+        if (esDeRed(error)) throw error;
         const message = getErrorMessage(error, "No fue posible guardar la inspeccion vacio.");
         window.alert(message);
         throw error;

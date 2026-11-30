@@ -8,6 +8,8 @@ import { paginarListado } from '@services/api/listado';
 import { agregarTransbordo } from '@services/api/transbordo';
 import { listarSeriales } from '@services/api/seguridad';
 import { filterActiveContainerRows, getLatestContainerRowByCode } from '@utils/contenedorEstado';
+import { encolar, esErrorDeRed, hayConexion, revisarConflictos } from '@utils/offline/cola';
+import { buscarContenedoresPaquete } from '@utils/offline/paquete';
 
 const createEmptySection = () => ({
     id: Date.now() + Math.random(),
@@ -183,8 +185,16 @@ const Transbordar = ({ setOpen = () => {}, pageMode = false }) => {
                 semana: String(formData.get('semana') || '').trim(),
                 habilitado: true,
             };
-            const res = await paginarListado(1, 20, object);
-            const rows = filterActiveContainerRows(res?.data || []);
+            let datos;
+            try {
+                const res = await paginarListado(1, 20, object);
+                datos = res?.data || [];
+            } catch (errorRed) {
+                if (!esErrorDeRed(errorRed)) throw errorRed;
+                datos = (await buscarContenedoresPaquete(object.contenedor))
+                    .filter((f) => !object.semana || f?.Embarque?.semana?.consecutivo === object.semana);
+            }
+            const rows = filterActiveContainerRows(datos);
             const contenedoresConDuplicados = rows
                 .sort((left, right) => (right?.id_contenedor || right?.Contenedor?.id || 0) - (left?.id_contenedor || left?.Contenedor?.id || 0))
                 .map(item => item?.Contenedor?.contenedor)
@@ -233,16 +243,26 @@ const Transbordar = ({ setOpen = () => {}, pageMode = false }) => {
             return window.alert("No fue posible cargar las lineas del contenedor seleccionado.");
         }
 
-        const kitContent = await listarSeriales(null, null, {
-            bag_pack: kit,
-            available: [true],
-        });
-        const serialesDisponibles = Array.isArray(kitContent?.data)
-            ? kitContent.data
-            : Array.isArray(kitContent)
-                ? kitContent
-                : [];
-        if (serialesDisponibles.length === 0) return window.alert("El Kit no existe");
+        let serialesDisponibles = [];
+        let kitPendiente = false;
+        try {
+            if (!hayConexion()) throw Object.assign(new Error('Sin conexion'), { code: 'ERR_NETWORK' });
+            const kitContent = await listarSeriales(null, null, {
+                bag_pack: kit,
+                available: [true],
+            });
+            serialesDisponibles = Array.isArray(kitContent?.data)
+                ? kitContent.data
+                : Array.isArray(kitContent)
+                    ? kitContent
+                    : [];
+        } catch (errorKit) {
+            if (!esErrorDeRed(errorKit)) throw errorKit;
+            // Sin internet: el contenido del kit se lee cuando se envie el transbordo.
+            kitPendiente = true;
+        }
+        if (!kitPendiente && serialesDisponibles.length === 0) return window.alert("El Kit no existe");
+        if (kitPendiente && !String(kit || '').trim()) return window.alert("Escribe el kit.");
 
         const usuario = JSON.parse(localStorage.getItem('usuario') || 'null');
         const transbordo = {
@@ -259,8 +279,38 @@ const Transbordar = ({ setOpen = () => {}, pageMode = false }) => {
             rechazos: sections
         };
 
-        await agregarTransbordo(transbordo);
-        window.alert("Transbordo realizado exitosamente.");
+        // Clave anti-duplicados desde el primer intento (se reutiliza si termina en la cola).
+        const clave = (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+        const guardarEnCola = async () => {
+            const choque = await revisarConflictos({ tipo: 'transbordo', contenedor: oldContainer, seriales: [kit] });
+            if (choque.repetidos.length) {
+                window.alert(`El kit ya esta en otra operacion guardada sin internet: ${choque.repetidos.join(', ')}`);
+                return false;
+            }
+            await encolar({
+                id: clave,
+                tipo: 'transbordo',
+                descripcion: `${oldContainer} → ${container}`,
+                payload: kitPendiente ? { ...transbordo, seriales: [], resolverKit: String(kit).trim().toUpperCase() } : transbordo,
+            });
+            window.alert("Sin internet: el transbordo quedo guardado en este equipo y se enviara solo al volver la conexion.");
+        };
+        if (kitPendiente || !hayConexion()) {
+            if (await guardarEnCola() === false) return;
+        } else {
+            let creado;
+            try {
+                creado = await agregarTransbordo(transbordo, clave);
+            } catch (errorEnvio) {
+                // Se cayo la conexion: se guarda en la cola con la misma clave.
+                if (!esErrorDeRed(errorEnvio)) throw errorEnvio;
+                if (await guardarEnCola() === false) return;
+                creado = 'cola';
+            }
+            // agregarTransbordo muestra su propio error y devuelve undefined si el servidor lo rechaza.
+            if (!creado) return;
+            if (creado !== 'cola') window.alert("Transbordo realizado exitosamente.");
+        }
         formRef.current?.reset();
         setContenedores([]);
         setSemana([]);
