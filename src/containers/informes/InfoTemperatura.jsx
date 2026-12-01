@@ -7,6 +7,7 @@ import Paginacion from "@components/shared/Tablas/Paginacion";
 import CargueMasivo from "@components/seguridad/Listado/CargueMasivo";
 import { leerFilasTemperatura } from "@utils/fechasExcel";
 import { buildTracecodeUrl } from "@utils/tracecode";
+import { useRouter } from "next/router";
 import styles2 from "@components/shared/Formularios/Formularios.module.css";
 import styles from "@styles/Seguridad.module.css";
 import {
@@ -715,6 +716,16 @@ export default function InfoTemperatura() {
 
     const [filtroSerial, setFiltroSerial] = useState("");
     const [filtroContenedor, setFiltroContenedor] = useState("");
+
+    // Enlace directo (p. ej. desde el asistente de IA): ?serial=XXX filtra y &id=NN abre la grafica.
+    const router = useRouter();
+    useEffect(() => {
+        if (!router.isReady) return;
+        const serialQ = String(router.query.serial || "").trim();
+        const idQ = Number(router.query.id);
+        if (serialQ) setFiltroSerial(serialQ);
+        if (serialQ && idQ > 0) setGrafica({ id: idQ, serial: serialQ });
+    }, [router.isReady, router.query.serial, router.query.id]);
 
     const listar = useCallback(async () => {
         try {

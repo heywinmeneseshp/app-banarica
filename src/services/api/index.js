@@ -17,6 +17,10 @@ const endPoints = {
             process.env.NEXT_PUBLIC_AUTH_PASSWORD_POLICY_URL ||
             `${API}/api/${VERSION}/auth/password-policy/run`,
     },
+    asistente: {
+        chat: `${API}/api/${VERSION}/asistente/chat`,
+        estado: `${API}/api/${VERSION}/asistente/estado`,
+    },
     usuarios: {
         list: `${API}/api/${VERSION}/usuarios`,
         findOne: (username) => `${API}/api/${VERSION}/usuarios/${username}`,

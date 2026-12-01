@@ -1,7 +1,7 @@
 import React, { useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/router';
 import { Navbar, Nav, DropdownButton, Dropdown, Button, Container } from 'react-bootstrap';
-import { FaEnvelope, FaSignOutAlt, FaUserCircle } from 'react-icons/fa';
+import { FaEnvelope, FaRobot, FaSignOutAlt, FaUserCircle } from 'react-icons/fa';
 
 import { useAuth } from '@hooks/useAuth';
 import useAlert from '@hooks/useAlert';
@@ -9,6 +9,8 @@ import AppContext from '@context/AppContext';
 
 import EditarPerfilModal from "@components/administrador/EditarPerfilModal";
 import MensajesModal from "./MensajesModal";
+import AsistenteIA from "./AsistenteIA";
+import { estadoAsistente } from '@services/api/asistente';
 import { contarMensajesNoLeidos } from "@services/api/comunicados";
 import Configuracion from '@containers/administrador/Configuracion';
 
@@ -67,6 +69,16 @@ const Header = () => {
 
   const [openProfile, setOpenProfile] = useState(false);
   const [openMensajes, setOpenMensajes] = useState(false);
+  const [openAsistente, setOpenAsistente] = useState(false);
+  // El boton del asistente solo aparece si esta configurado y el rol del usuario puede usarlo.
+  const [asistenteVisible, setAsistenteVisible] = useState(false);
+  useEffect(() => {
+    if (!user) { setAsistenteVisible(false); return; }
+    estadoAsistente()
+      // permitido llega en servidores actualizados; si no viene, no se oculta por eso.
+      .then((e) => setAsistenteVisible(Boolean(e?.disponible) && e?.permitido !== false))
+      .catch(() => setAsistenteVisible(false));
+  }, [user]);
   const [mensajesNoLeidos, setMensajesNoLeidos] = useState(0);
   const [openConfig, setOpenConfig] = useState(false);
   const [configMenu, setConfigMenu] = useState([]);
@@ -272,6 +284,18 @@ const Header = () => {
             </Nav>
 
             <div className="d-flex flex-column flex-lg-row align-items-stretch align-items-lg-center justify-content-lg-end gap-2 w-100 w-lg-auto mt-3 mt-lg-0 ms-lg-auto">
+              {asistenteVisible && (
+              <Button
+                variant="link"
+                size="sm"
+                onClick={() => setOpenAsistente(true)}
+                className="w-auto d-inline-flex align-items-center justify-content-center gap-2 px-2 py-1 text-white text-decoration-none border-0 shadow-none"
+                title="Asistente IA"
+                aria-label="Abrir asistente de IA"
+              >
+                <FaRobot />
+              </Button>
+              )}
               <Button
                 variant="link"
                 size="sm"
@@ -325,6 +349,7 @@ const Header = () => {
         />
       )}
       {openConfig && <Configuracion setOpen={setOpenConfig} />}
+      {asistenteVisible && <AsistenteIA show={openAsistente} onClose={() => setOpenAsistente(false)} />}
       <MensajesModal
         show={openMensajes}
         onClose={() => { setOpenMensajes(false); refrescarMensajesNoLeidos(); }}
