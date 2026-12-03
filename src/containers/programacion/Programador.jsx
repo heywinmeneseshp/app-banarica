@@ -21,6 +21,7 @@ import ListadoDiferenciasModal from './ListadoDiferenciasModal';
 import ProgramadorFilters from './ProgramadorFilters';
 import ProgramadorTable from './ProgramadorTable';
 import ProgramadorHistorialModal from './ProgramadorHistorialModal';
+import ProgramadorVuceModal from './ProgramadorVuceModal';
 import ProgramadorSugeridoTransporte from './ProgramadorSugeridoTransporte';
 import { useProgramadorCatalogos } from './hooks/useProgramadorCatalogos';
 import { useListadoSync } from './hooks/useListadoSync';
@@ -59,6 +60,7 @@ export default function Programador() {
   const [showInsumoConfig, setShowInsumoConfig] = useState(false);
   const [historialProgramacionId, setHistorialProgramacionId] = useState(null);
   const [showHistorialGeneral, setShowHistorialGeneral] = useState(false);
+  const [showVuce, setShowVuce] = useState(false);
   const [transportadoraFiltro, setTransportadoraFiltro] = useState('');
   const pageLimit = PAGE_LIMIT;
 
@@ -620,6 +622,20 @@ export default function Programador() {
     ], options);
   };
 
+  // Reemplaza el "otro vehiculo" de la posicion indice (corregir una placa, conductor u observacion).
+  const editarVehiculoRecogida = async (row, indice, { vehiculoId, conductorId, observacion }, options = {}) => {
+    const vehiculo = vehiculos.find((item) => String(item.id) === String(vehiculoId));
+    const conductor = conductores.find((item) => String(item.id) === String(conductorId));
+    const actuales = Array.isArray(row?.vehiculos_recogida_detalle) ? row.vehiculos_recogida_detalle : [];
+    await guardarVehiculosRecogida(row, actuales.map((item, i) => (i === indice ? {
+      vehiculo_id: String(vehiculoId),
+      placa: vehiculo?.placa || '',
+      conductor_id: String(conductorId),
+      conductor: conductor?.conductor || '',
+      observacion,
+    } : item)), options);
+  };
+
   const quitarVehiculoRecogida = async (row, indice, options = {}) => {
     if (!window.confirm('¿Quitar este vehiculo?')) return;
     try {
@@ -807,6 +823,10 @@ export default function Programador() {
                 <FaInfoCircle size={16} />
               </button>
             </h5>
+            <div className="d-flex align-items-center gap-2">
+            <button type="button" className="btn btn-sm btn-outline-light" onClick={() => setShowVuce(true)} title="Contenedores del día para la VUCE">
+              VUCE
+            </button>
             <ProgramadorSugeridoTransporte
               ubicaciones={ubicaciones}
               vehiculos={vehiculos}
@@ -819,6 +839,7 @@ export default function Programador() {
               onRefrescarCatalogos={() => refrescarConductoresVehiculos({ forzar: true })}
               onEnviado={() => setReloadKey((prev) => prev + 1)}
             />
+            </div>
           </div>
 
           <div className="card-body">
@@ -877,7 +898,7 @@ export default function Programador() {
               handleCellEdit={handleCellEdit}
               handleLookupTextEdit={handleLookupTextEdit}
               handleEliminarProducto={handleEliminarProducto}
-              abrirVehiculoRecogida={(row, options = {}) => setRecogidaModal({ row, options })}
+              abrirVehiculoRecogida={(row, options = {}, edicion = null) => setRecogidaModal({ row, options, edicion })}
               quitarVehiculoRecogida={quitarVehiculoRecogida}
               abrirModalSeriales={abrirModalSeriales}
               abrirModalEvidencia={abrirModalEvidencia}
@@ -905,6 +926,7 @@ export default function Programador() {
       />
 
       <ProgramadorAyudaModal show={showAyuda} onClose={() => setShowAyuda(false)} />
+      <ProgramadorVuceModal show={showVuce} onClose={() => setShowVuce(false)} tiposMovimiento={tiposMovimiento} setAlert={setAlert} />
 
       <ProgramadorVehiculoRecogidaModal
         show={Boolean(recogidaModal)}
@@ -912,7 +934,10 @@ export default function Programador() {
         programacion={recogidaModal?.row}
         vehiculos={vehiculos}
         conductores={conductores}
-        onGuardar={(datos) => agregarVehiculoRecogida(recogidaModal.row, datos, recogidaModal.options)}
+        inicial={recogidaModal?.edicion?.item || null}
+        onGuardar={(datos) => (recogidaModal?.edicion
+          ? editarVehiculoRecogida(recogidaModal.row, recogidaModal.edicion.indice, datos, recogidaModal.options)
+          : agregarVehiculoRecogida(recogidaModal.row, datos, recogidaModal.options))}
       />
 
       <ProgramadorColumnModal

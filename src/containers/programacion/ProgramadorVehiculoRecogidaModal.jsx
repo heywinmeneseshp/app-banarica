@@ -1,16 +1,26 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button, Form, Modal } from 'react-bootstrap';
 
 const normalizar = (valor) => String(valor || '').trim().toLowerCase();
 
-// Agrega otro vehiculo a una linea del Programador. Los tres campos
-// (vehiculo, conductor y observacion) son obligatorios.
-function ProgramadorVehiculoRecogidaModal({ show, onClose, programacion, vehiculos = [], conductores = [], onGuardar }) {
+// Agrega (o edita, si llega "inicial") otro vehiculo de una linea del Programador. Los tres
+// campos (vehiculo, conductor y observacion) son obligatorios.
+function ProgramadorVehiculoRecogidaModal({ show, onClose, programacion, vehiculos = [], conductores = [], onGuardar, inicial = null }) {
   const [vehiculoTexto, setVehiculoTexto] = useState('');
   const [conductorTexto, setConductorTexto] = useState('');
   const [observacion, setObservacion] = useState('');
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
+
+  const editando = Boolean(inicial);
+
+  useEffect(() => {
+    if (!show) return;
+    setVehiculoTexto(inicial?.placa || '');
+    setConductorTexto(inicial?.conductor || '');
+    setObservacion(inicial?.observacion || '');
+    setError('');
+  }, [show, inicial]);
 
   const cerrar = () => {
     setVehiculoTexto('');
@@ -34,7 +44,7 @@ function ProgramadorVehiculoRecogidaModal({ show, onClose, programacion, vehicul
       await onGuardar?.({ vehiculoId: vehiculo.id, conductorId: conductor.id, observacion: observacion.trim() });
       cerrar();
     } catch (err) {
-      setError(err?.message || 'No fue posible agregar el vehiculo.');
+      setError(err?.message || (editando ? 'No fue posible editar el vehiculo.' : 'No fue posible agregar el vehiculo.'));
     } finally {
       setGuardando(false);
     }
@@ -44,7 +54,7 @@ function ProgramadorVehiculoRecogidaModal({ show, onClose, programacion, vehicul
     <Modal show={show} onHide={guardando ? undefined : cerrar} centered>
       <Form onSubmit={guardar}>
         <Modal.Header closeButton={!guardando}>
-          <Modal.Title className="h6 mb-0">Agregar otro vehiculo</Modal.Title>
+          <Modal.Title className="h6 mb-0">{editando ? 'Editar otro vehiculo' : 'Agregar otro vehiculo'}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
           <div className="small text-muted mb-3">
@@ -94,7 +104,7 @@ function ProgramadorVehiculoRecogidaModal({ show, onClose, programacion, vehicul
         <Modal.Footer>
           <Button type="button" variant="outline-secondary" size="sm" onClick={cerrar} disabled={guardando}>Cancelar</Button>
           <Button type="submit" variant="success" size="sm" disabled={guardando}>
-            {guardando ? 'Guardando...' : 'Agregar'}
+            {guardando ? 'Guardando...' : (editando ? 'Guardar cambios' : 'Agregar')}
           </Button>
         </Modal.Footer>
       </Form>

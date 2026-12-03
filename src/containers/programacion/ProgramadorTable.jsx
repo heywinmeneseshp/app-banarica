@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Button, Modal } from 'react-bootstrap';
-import { FaCamera, FaHistory, FaMinus, FaPlus, FaTrashAlt } from 'react-icons/fa';
+import { FaCamera, FaHistory, FaMinus, FaPen, FaPlus, FaTrashAlt } from 'react-icons/fa';
 import Paginacion from '@components/shared/Tablas/Paginacion';
 import useContenedorRowNumbers from '@hooks/useContenedorRowNumbers';
 import {
@@ -439,6 +439,16 @@ export default function ProgramadorTable({
                             >
                               {v.placa}
                             </button>
+                            {puedeEditar && (
+                              <button
+                                type="button"
+                                className="btn btn-link btn-sm p-0 text-primary"
+                                title="Editar vehiculo"
+                                onClick={() => abrirVehiculoRecogida(item, opcionesEstado, { indice: index, item: v })}
+                              >
+                                <FaPen size={9} />
+                              </button>
+                            )}
                             {puedeEditar && (
                               <button
                                 type="button"

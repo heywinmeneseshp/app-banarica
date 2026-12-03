@@ -338,6 +338,7 @@ const endPoints = {
         list: `${API}/api/${VERSION}/programaciones`,
         findOne: (id) => `${API}/api/${VERSION}/programaciones/${id}`,
         pagination: (page, limit) => `${API}/api/${VERSION}/programaciones/paginar?page=${page}&limit=${limit}`,
+        vuce: `${API}/api/${VERSION}/programaciones/vuce`,
         create: `${API}/api/${VERSION}/programaciones`,
         update: (id) => `${API}/api/${VERSION}/programaciones/${id}`,
         delete: (id) => `${API}/api/${VERSION}/programaciones/${id}`,

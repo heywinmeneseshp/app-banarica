@@ -103,7 +103,18 @@ const paginarHistorialProgramaciones = async (page, limit, body) => {
   }
 };
 
+// Informe VUCE del dia: { fecha, vista: 'contenedores' | 'sin_contenedor', movimientos, productosSello }.
+const informeVuce = async (body) => {
+  try {
+    const res = await axios.post(endPoints.programaciones.vuce, body, authConfig());
+    return res.data;
+  } catch (error) {
+    throw new Error(getErrorMessage(error, 'Error al generar el informe VUCE'));
+  }
+};
+
 export {
+  informeVuce,
   agregarProgramaciones,
   eliminarProgramaciones,
   actualizarProgramaciones,
