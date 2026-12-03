@@ -113,8 +113,18 @@ const informeVuce = async (body) => {
   }
 };
 
+const usuariosAlertaVuce = async () => {
+  try {
+    const res = await axios.get(endPoints.programaciones.vuceUsuarios, authConfig());
+    return res.data;
+  } catch (error) {
+    throw new Error(getErrorMessage(error, 'Error al listar usuarios'));
+  }
+};
+
 export {
   informeVuce,
+  usuariosAlertaVuce,
   agregarProgramaciones,
   eliminarProgramaciones,
   actualizarProgramaciones,
