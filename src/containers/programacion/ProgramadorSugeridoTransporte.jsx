@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { asegurarTelefonosConductores } from '@components/shared/TelefonoConductorModal';
 import { Button, Dropdown, Form, Modal } from 'react-bootstrap';
 import { FaCog, FaCopy, FaExclamationTriangle, FaFilter, FaMapMarkerAlt, FaMinus, FaPaperPlane, FaPlus, FaTrash } from 'react-icons/fa';
 import { listarProgramacionCorte } from '@services/api/programacionCorte';
@@ -708,6 +709,12 @@ export default function ProgramadorSugeridoTransporte({ ubicaciones, vehiculos, 
     }
     if (!fila.vehiculoId) {
       window.alert('Elija un vehiculo antes de enviar.');
+      return;
+    }
+    try {
+      await asegurarTelefonosConductores([fila.conductorId, ...otrosFila.map((o) => o.conductorId)]);
+    } catch (error) {
+      window.alert(error.message);
       return;
     }
     if (!fila.productos.some((p) => Number(p.cajas) > 0)) {

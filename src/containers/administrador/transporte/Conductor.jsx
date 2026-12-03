@@ -31,7 +31,7 @@ const Conductor = () => {
   }, [listarCatalogos]);
 
   const listas = useMemo(() => ({
-    Transportadora: transportadoras,
+    Transportadoras: transportadoras,
   }), [transportadoras]);
 
   const mapConductor = useCallback((item) => ({
@@ -82,7 +82,7 @@ const Conductor = () => {
         Codigo: 'consecutivo',
         Conductor: 'conductor',
         Identificacion: 'licencia',
-        Transportadora: 'cons_transportadora',
+        Transportadoras: 'transportadoras_ids',
         Correo: 'email',
         Telefono: 'tel',
         Editar: '',
@@ -90,6 +90,7 @@ const Conductor = () => {
       }}
       listas={listas}
       optionalFields={['consecutivo', 'licencia', 'email', 'tel']}
+      multiSelectFields={['transportadoras_ids']}
       filtrosExtra={[
         {
           name: 'transportadoraId',

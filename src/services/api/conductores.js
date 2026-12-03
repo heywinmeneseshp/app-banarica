@@ -26,8 +26,13 @@ const eliminarConductor = async (consecutivo) => {
 };
 
 const actualizarConductor = async (id, changes) => {
-    const res = await axios.patch(endPoints.conductores.update(id), changes);
-    return res.data;
+    try {
+        const res = await axios.patch(endPoints.conductores.update(id), changes);
+        return res.data;
+    } catch (error) {
+        // Muestra el motivo real del servidor (p. ej. cedula repetida) en vez de "status code 409".
+        throw new Error(error?.response?.data?.message || error?.message || 'No fue posible actualizar el conductor');
+    }
 };
 
 const buscarConductor = async (consecutivo) => {

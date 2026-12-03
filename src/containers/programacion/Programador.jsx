@@ -22,6 +22,7 @@ import ProgramadorFilters from './ProgramadorFilters';
 import ProgramadorTable from './ProgramadorTable';
 import ProgramadorHistorialModal from './ProgramadorHistorialModal';
 import ProgramadorVuceModal from './ProgramadorVuceModal';
+import { asegurarTelefonosConductores } from '@components/shared/TelefonoConductorModal';
 import ProgramadorSugeridoTransporte from './ProgramadorSugeridoTransporte';
 import { useProgramadorCatalogos } from './hooks/useProgramadorCatalogos';
 import { useListadoSync } from './hooks/useListadoSync';
@@ -435,6 +436,7 @@ export default function Programador() {
       if (field === 'conductor_id') {
         const conductor = conductores.find((item) => String(item.id) === String(value));
         if (!conductor) return;
+        await asegurarTelefonosConductores([conductor.id]);
         updateLocalRow(row.id, (current) => ({
           ...current,
           conductor_id: conductor.id,
@@ -607,6 +609,7 @@ export default function Programador() {
   };
 
   const agregarVehiculoRecogida = async (row, { vehiculoId, conductorId, observacion }, options = {}) => {
+    await asegurarTelefonosConductores([conductorId]);
     const vehiculo = vehiculos.find((item) => String(item.id) === String(vehiculoId));
     const conductor = conductores.find((item) => String(item.id) === String(conductorId));
     const actuales = Array.isArray(row?.vehiculos_recogida_detalle) ? row.vehiculos_recogida_detalle : [];
@@ -624,6 +627,7 @@ export default function Programador() {
 
   // Reemplaza el "otro vehiculo" de la posicion indice (corregir una placa, conductor u observacion).
   const editarVehiculoRecogida = async (row, indice, { vehiculoId, conductorId, observacion }, options = {}) => {
+    await asegurarTelefonosConductores([conductorId]);
     const vehiculo = vehiculos.find((item) => String(item.id) === String(vehiculoId));
     const conductor = conductores.find((item) => String(item.id) === String(conductorId));
     const actuales = Array.isArray(row?.vehiculos_recogida_detalle) ? row.vehiculos_recogida_detalle : [];

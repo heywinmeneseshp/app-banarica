@@ -58,7 +58,7 @@ export function useProgramadorCatalogos({ setAlert }) {
       const transportadoraIdSet = new Set((superAdmin ? [] : getStoredTransporters()).map((t) => String(t.id)));
       const filtrar = !superAdmin && transportadoraIdSet.size > 0;
       const conductoresFiltrados = filtrar
-        ? (nuevosConductores || []).filter((c) => transportadoraIdSet.has(String(c.cons_transportadora)))
+        ? (nuevosConductores || []).filter((c) => (c.transportadoras_ids?.length ? c.transportadoras_ids : [c.cons_transportadora]).some((t) => transportadoraIdSet.has(String(t))))
         : (nuevosConductores || []);
       const vehiculosFiltrados = filtrar
         ? (nuevosVehiculos || []).filter((v) => transportadoraIdSet.has(String(v.transportadoraId)))
@@ -127,7 +127,7 @@ export function useProgramadorCatalogos({ setAlert }) {
         const filtrarPorTransportadora = !superAdmin && transportadoraIdSet.size > 0;
 
         const conductoresFiltrados = filtrarPorTransportadora
-          ? (newConductores || []).filter((c) => transportadoraIdSet.has(String(c.cons_transportadora)))
+          ? (newConductores || []).filter((c) => (c.transportadoras_ids?.length ? c.transportadoras_ids : [c.cons_transportadora]).some((t) => transportadoraIdSet.has(String(t))))
           : (newConductores || []);
 
         const vehiculosFiltrados = filtrarPorTransportadora

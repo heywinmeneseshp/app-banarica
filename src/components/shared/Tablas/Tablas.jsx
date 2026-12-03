@@ -28,6 +28,7 @@ export default function Tablas({
   onMassUpdateSuccess,
   filtrosExtra = [],
   optionalFields = [],
+  multiSelectFields = [],
   renderModal,
 }) {
   const ItemdorRef = useRef();
@@ -414,7 +415,9 @@ export default function Tablas({
                         let itemName = rowItem[fieldName];
                         const nuevaLista = listas?.[headerKey];
 
-                        if (nuevaLista) {
+                        if (nuevaLista && Array.isArray(itemName)) {
+                          itemName = itemName.map((v) => nuevaLista.find((newI) => String(newI.id) === String(v))?.nombre || v).join(', ');
+                        } else if (nuevaLista) {
                           itemName = nuevaLista.find((newI) => String(newI.id) === String(itemName))?.nombre || itemName;
                         }
 
@@ -538,6 +541,7 @@ export default function Tablas({
               actualizar={actualizar}
               checkboxFields={checkboxFields}
               optionalFields={optionalFields}
+              multiSelectFields={multiSelectFields}
               setOpen={setOpen}
               setAlert={setAlert}
               element={item}

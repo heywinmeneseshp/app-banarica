@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { asegurarTelefonosConductores } from "@components/shared/TelefonoConductorModal";
 import { Button, Form, Modal } from "react-bootstrap";
 import styles from "@components/shared/Formularios/Formularios.module.css";
 import AyudaNuevoMovimiento from "./programacion/AyudaNuevoMovimiento";
@@ -313,6 +314,20 @@ export default function FormulariosProgramacion({
       setConductorSeleccionado(conductorPredeterminado);
     }
   }, [vehiculoActual, vehiculoSeleccionado, conductorSeleccionado]);
+
+  // Al elegir (o asignarse por el vehiculo) un conductor sin telefono, se pide en ese momento.
+  // Si se cancela, el conductor se quita de la seleccion.
+  const conductorRevisadoRef = useRef("");
+  useEffect(() => {
+    const id = String(conductorSeleccionado || "");
+    if (!id || conductorRevisadoRef.current === id) return;
+    conductorRevisadoRef.current = id;
+    asegurarTelefonosConductores([id]).catch(() => {
+      conductorRevisadoRef.current = "";
+      conductorTouchedRef.current = true;
+      setConductorSeleccionado("");
+    });
+  }, [conductorSeleccionado]);
 
   const agregarParada = () => {
     const ubicacionId = String(ubicacionPendiente || "").trim();
@@ -749,6 +764,8 @@ export default function FormulariosProgramacion({
       if (lineasResueltas.every((item) => item === null)) {
         throw new Error("Eliminaste todas las lineas: no hay nada que programar.");
       }
+      // Conductores sin telefono: se pide antes de crear cualquier linea.
+      await asegurarTelefonosConductores(lineasResueltas.filter(Boolean).map((item) => item.conductor_id));
 
       const lineasDistintas = lineasResueltas
         .map((item, i) => ({ i, rev: item ? revisarLineaContraProgramacion(i, lineasDetalle[i] || {}) : null }))

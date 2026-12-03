@@ -238,7 +238,7 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
 
   const columnas = useMemo(() => (vista === 'contenedores'
     ? COLUMNAS
-    : [['movimiento', 'Movimiento'], ...COLUMNAS.filter(([c]) => ['fecha_embarque', 'conductor', 'cedula', 'placa', 'transportadora'].includes(c))]),
+    : [['movimiento', 'Movimiento'], ...COLUMNAS.filter(([c]) => ['sae', 'anuncio', 'naviera', 'semana', 'buque', 'booking', 'fecha_embarque', 'peso_neto', 'peso_bruto', 'conductor', 'cedula', 'placa', 'transportadora'].includes(c))]),
   [vista]);
 
   // Al cambiar de vista se limpian filtros y orden.
@@ -344,6 +344,8 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
             {vista === 'contenedores' && <div className="vuce-kpi"><small>Peso neto (kg)</small><b>{kg(totales.neto)}</b></div>}
             {vista === 'contenedores' && <div className="vuce-kpi"><small>Peso bruto (kg)</small><b>{kg(totales.bruto)}</b></div>}
             {vista === 'sin_contenedor' && <div className="vuce-kpi"><small>Movimientos</small><b>{filasVisibles.length}</b></div>}
+            {vista === 'sin_contenedor' && <div className="vuce-kpi"><small>Peso neto (kg)</small><b>{kg(totales.neto)}</b></div>}
+            {vista === 'sin_contenedor' && <div className="vuce-kpi"><small>Peso bruto (kg)</small><b>{kg(totales.bruto)}</b></div>}
             {totales.pendientes > 0 && <div className="vuce-kpi border-warning"><small>Sin Listado</small><b className="text-warning-emphasis">{totales.pendientes}</b></div>}
           </div>
           <div className="ms-auto d-flex gap-2">

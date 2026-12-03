@@ -414,6 +414,16 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
       ]);
       const { rows: payloadRows, skippedRows } = buildListadoUpdateRowsFromProgramaciones(data || [], almacenesList || []);
 
+      // Los movimientos sin contenedor no van al Listado, pero igual se marcan como actualizados
+      // para que queden cerrados a la edicion como las demas lineas.
+      const sinContenedorIds = (data || [])
+        .filter((item) => String(item?.fecha || '').trim() && !String(item?.contenedor || '').trim())
+        .map((item) => item.id)
+        .filter(Boolean);
+      if (sinContenedorIds.length) {
+        await markProgramacionesEstadoListado(sinContenedorIds, ESTADO_LISTADO_ACTUALIZADO);
+      }
+
       if (!payloadRows.length) {
         if (skippedRows.length) {
           setPendingListadoSync({
@@ -426,8 +436,10 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
         } else {
           setAlert({
             active: true,
-            mensaje: 'No hay programaciones pendientes con contenedor para sincronizar al listado.',
-            color: 'warning',
+            mensaje: sinContenedorIds.length
+              ? `${sinContenedorIds.length} movimiento(s) sin contenedor quedaron actualizados. No hay programaciones con contenedor para sincronizar al listado.`
+              : 'No hay programaciones pendientes con contenedor para sincronizar al listado.',
+            color: sinContenedorIds.length ? 'success' : 'warning',
             autoClose: true,
           });
         }
@@ -456,7 +468,7 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
     } finally {
       setSyncingListado(false);
     }
-  }, [buildListadoUpdateRowsFromProgramaciones, computarDiferenciasPorDia, ejecutarSincronizacion, setAlert]);
+  }, [buildListadoUpdateRowsFromProgramaciones, computarDiferenciasPorDia, ejecutarSincronizacion, markProgramacionesEstadoListado, setAlert]);
 
   const continuarSincronizacion = useCallback(async (idsAQuitarDeListado = []) => {
     const datos = diferenciasListado;

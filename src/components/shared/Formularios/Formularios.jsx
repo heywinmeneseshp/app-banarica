@@ -2,7 +2,7 @@ import React, { useRef } from "react";
 import styles from "@components/shared/Formularios/Formularios.module.css";
 import { Form } from "react-bootstrap";
 
-function Formularios({ titulo, setAlert, listas, element, setOpen, encabezados, actualizar, crear, onlyRead, valorPredeterminado, checkboxFields = [], optionalFields = [] }) {
+function Formularios({ titulo, setAlert, listas, element, setOpen, encabezados, actualizar, crear, onlyRead, valorPredeterminado, checkboxFields = [], optionalFields = [], multiSelectFields = [] }) {
   const formRef = useRef();
 
   const handleSubmit = async (e) => {
@@ -13,13 +13,20 @@ function Formularios({ titulo, setAlert, listas, element, setOpen, encabezados, 
     const idElemento = element?.id ?? formData.get('id');
 
     formData.forEach((value, key) => {
-      if (checkboxFields.includes(key)) {
+      if (checkboxFields.includes(key) || multiSelectFields.includes(key)) {
         return;
       }
       if (value === "" && key !== "id" && !optionalFields.includes(key)) {
         validar = false;
       }
       objeto[key] = value;
+    });
+
+    // Campos de seleccion multiple: lista de ids marcados.
+    multiSelectFields.forEach((field) => {
+      const marcados = formData.getAll(field).map(String).filter(Boolean);
+      if (!marcados.length && !optionalFields.includes(field)) validar = false;
+      objeto[field] = marcados;
     });
 
     checkboxFields.forEach((field) => {
@@ -107,6 +114,28 @@ function Formularios({ titulo, setAlert, listas, element, setOpen, encabezados, 
                       lista = listas[item];
                     } catch {
                       lista = null;
+                    }
+
+                    if (lista != null && multiSelectFields.includes(encabezados[item])) {
+                      const actuales = (element?.[encabezados[item]] || []).map(String);
+                      return (
+                        <div key={key} className="mb-3 col-md-6">
+                          <span className="form-label mb-1 d-block">{`${item}:`}</span>
+                          <div className="border rounded px-2 py-1 d-flex flex-wrap gap-3" style={{ maxHeight: 120, overflowY: 'auto' }}>
+                            {lista.map((opcion) => (
+                              <Form.Check
+                                key={opcion.id}
+                                id={`${encabezados[item]}-${opcion.id}`}
+                                type="checkbox"
+                                name={encabezados[item]}
+                                value={String(opcion.id)}
+                                label={opcion.nombre}
+                                defaultChecked={actuales.includes(String(opcion.id))}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      );
                     }
 
                     if (lista != null) {
