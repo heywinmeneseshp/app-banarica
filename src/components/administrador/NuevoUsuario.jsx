@@ -13,7 +13,8 @@ import {
 } from '@services/api/usuarios';
 import { listarTransportadoras } from '@services/api/transportadoras';
 import { actualizarModulo, eliminarPerfilPermisos, encontrarModulo, listarModulos } from '@services/api/configuracion';
-import { botones, menuCompleto, menuPrincipal, pantallasInicio } from 'utils/configMenu';
+import PermisosMatriz from './PermisosMatriz';
+import { botones, menuCompleto, pantallasInicio } from 'utils/configMenu';
 
 const PROFILE_PREFIX = 'perfil:';
 const ROLE_OPTIONS = ['Super administrador', 'Operador'];
@@ -53,8 +54,7 @@ export default function NuevoUsuario({ setAlert, setOpen, user }) {
     const [tagMenu, setTagMenu] = useState([]);
     const [tagSubMenu, setTagSubMenu] = useState([]);
     const [tagBotones, setTagBotones] = useState([]);
-    const [menuSelected, setMenuSelected] = useState([]);
-    const [selectedMenuKey, setSelectedMenuKey] = useState('');
+    const [permisosOriginal, setPermisosOriginal] = useState({ submenu: [], botones: [] });
     const [activeTab, setActiveTab] = useState('basicos');
     const [almacenSearch, setAlmacenSearch] = useState('');
     const [transportadoraSearch, setTransportadoraSearch] = useState('');
@@ -74,7 +74,6 @@ export default function NuevoUsuario({ setAlert, setOpen, user }) {
     const actionLabel = isEditing ? 'Editar usuario' : 'Agregar usuario';
     const actionColor = isEditing ? 'warning' : 'success';
 
-    const configMenuKeys = useMemo(() => menuPrincipal(), []);
     const configSubMenuKeys = useMemo(() => menuCompleto, []);
     const configBotones = useMemo(() => botones, []);
     
@@ -109,25 +108,6 @@ export default function NuevoUsuario({ setAlert, setOpen, user }) {
             });
     }, [transportadoraSearch, transportadoras]);
 
-    const resolveMenuOptions = useCallback((menuKey) => {
-        if (!menuKey) {
-            return [];
-        }
-
-        if (configSubMenuKeys[menuKey]) {
-            return configSubMenuKeys[menuKey];
-        }
-
-        const resolvedEntry = Object.entries(configSubMenuKeys).find(([key, items]) => (
-            key === menuKey || items.some(([, label]) => label === menuKey)
-        ));
-
-        return [...(resolvedEntry?.[1] || [])]
-            .sort(([, leftLabel], [, rightLabel]) => (
-                String(leftLabel || '').localeCompare(String(rightLabel || ''), 'es', { sensitivity: 'base' })
-            ));
-    }, [configSubMenuKeys]);
-
     const closeWindow = () => {
         setOpen(false);
     };
@@ -150,8 +130,7 @@ export default function NuevoUsuario({ setAlert, setOpen, user }) {
         setTagMenu(details.menu || []);
         setTagSubMenu(details.submenu || []);
         setTagBotones(details.botones || []);
-        setSelectedMenuKey('');
-        setMenuSelected([]);
+        setPermisosOriginal({ submenu: details.submenu || [], botones: details.botones || [] });
         setCheckedState(
             warehousesSource.map((almacen) => almacenesHabilitados.has(almacen.consecutivo)),
         );
@@ -256,31 +235,6 @@ export default function NuevoUsuario({ setAlert, setOpen, user }) {
         setCheckedTransportadorasState((prev) => prev.map((item, index) => (
             visibleIndexes.has(index) ? nextValue : item
         )));
-    };
-
-    const handleMenuSelection = (event) => {
-        const selectedMenu = event.target.value;
-        setSelectedMenuKey(selectedMenu);
-        setMenuSelected(resolveMenuOptions(selectedMenu));
-    };
-
-    const handleAddTag = (fieldName, currentValues, setValues) => {
-        const formData = new FormData(formRef.current);
-        const value = String(formData.get(fieldName) || '').trim();
-
-        if (!value || currentValues.includes(value)) {
-            return;
-        }
-
-        setValues([...currentValues, value]);
-        const input = formRef.current?.querySelector(`[name="${fieldName}"]`);
-        if (input) {
-            input.value = '';
-        }
-    };
-
-    const handleRemoveTag = (tag, currentValues, setValues) => {
-        setValues(currentValues.filter((item) => item !== tag));
     };
 
     const handleCopyAccess = async () => {
@@ -858,176 +812,23 @@ export default function NuevoUsuario({ setAlert, setOpen, user }) {
                                         </div>
 
                                         <div className="mt-4 pt-3 border-top">
-                                            <h6 className="mb-3">Habilitar menú</h6>
-                                            <div className="row g-3">
-                                                <div className="col-12 col-md-8">
-                                                    <input
-                                                        type="text"
-                                                        id="inputTagsMenu"
-                                                        list="tagMenu"
-                                                        name="inputTagsMenu"
-                                                        className="form-control form-control-sm"
-                                                        placeholder="Ingrese el item"
-                                                    />
-                                                    <datalist id="tagMenu">
-                                                        {configMenuKeys
-                                                            .filter((item) => !tagMenu.includes(item))
-                                                            .map((item) => (
-                                                                <option key={item} value={item} />
-                                                            ))}
-                                                    </datalist>
-                                                </div>
-                                                <div className="col-12 col-md-4">
-                                                    <button
-                                                        type="button"
-                                                        className="btn btn-primary btn-sm w-100"
-                                                        onClick={() => handleAddTag('inputTagsMenu', tagMenu, setTagMenu)}
-                                                    >
-                                                        Agregar
-                                                    </button>
-                                                </div>
-                                                <div className="col-12">
-                                                    <div className="card">
-                                                        <div className="card-body d-flex flex-wrap gap-2">
-                                                            {tagMenu.map((tag) => (
-                                                                <span
-                                                                    key={tag}
-                                                                    className="badge bg-primary d-inline-flex align-items-center"
-                                                                >
-                                                                    {tag}
-                                                                    <button
-                                                                        type="button"
-                                                                        className="btn-close btn-close-white ms-2"
-                                                                        aria-label="Remove"
-                                                                        style={{ fontSize: '0.55rem' }}
-                                                                        onClick={() => handleRemoveTag(tag, tagMenu, setTagMenu)}
-                                                                    />
-                                                                </span>
-                                                            ))}
-                                                        </div>
-                                                    </div>
-                                                </div>
+                                            <h6 className="mb-1">Pantallas y botones</h6>
+                                            <div className="small text-muted mb-3">
+                                                <strong>Acceso</strong> muestra la pantalla en el menú; debajo de cada pantalla están sus botones especiales. Marcar un botón da acceso a su pantalla.
                                             </div>
-                                        </div>
-
-                                        <div className="mt-4 pt-3 border-top">
-                                            <h6 className="mb-3">Habilitar submenú</h6>
-                                            <div className="row g-3">
-                                                <div className="col-12 col-md-4">
-                                                    <select
-                                                        id="selectionTagsMenu"
-                                                        name="selectionTagsMenu"
-                                                        className="form-select form-select-sm"
-                                                        value={selectedMenuKey}
-                                                        onChange={handleMenuSelection}
-                                                    >
-                                                        <option value="">Seleccione un item</option>
-                                                        {tagMenu.map((item) => (
-                                                            <option key={item} value={item}>{item}</option>
-                                                        ))}
-                                                    </select>
-                                                </div>
-                                                <div className="col-12 col-md-4">
-                                                    <select
-                                                        id="inputTagsSubMenu"
-                                                        name="inputTagsSubMenu"
-                                                        className="form-select form-select-sm"
-                                                        defaultValue=""
-                                                    >
-                                                        <option value="">Seleccione un item</option>
-                                                        {menuSelected.map(([ruta, label]) => (
-                                                            !tagSubMenu.includes(label) ? (
-                                                                <option key={ruta} value={label}>{label}</option>
-                                                            ) : null
-                                                        ))}
-                                                    </select>
-                                                </div>
-                                                <div className="col-12 col-md-4">
-                                                    <button
-                                                        type="button"
-                                                        className="btn btn-primary btn-sm w-100"
-                                                        onClick={() => handleAddTag('inputTagsSubMenu', tagSubMenu, setTagSubMenu)}
-                                                    >
-                                                        Agregar
-                                                    </button>
-                                                </div>
-                                                <div className="col-12">
-                                                    <div className="card">
-                                                        <div className="card-body d-flex flex-wrap gap-2">
-                                                            {[...tagSubMenu]
-                                                                .sort((leftTag, rightTag) => (
-                                                                    String(leftTag || '').localeCompare(String(rightTag || ''), 'es', { sensitivity: 'base' })
-                                                                ))
-                                                                .map((tag) => (
-                                                                    <span
-                                                                        key={tag}
-                                                                        className="badge bg-primary d-inline-flex align-items-center"
-                                                                    >
-                                                                        {tag}
-                                                                        <button
-                                                                            type="button"
-                                                                            className="btn-close btn-close-white ms-2"
-                                                                            aria-label="Remove"
-                                                                            style={{ fontSize: '0.55rem' }}
-                                                                            onClick={() => handleRemoveTag(tag, tagSubMenu, setTagSubMenu)}
-                                                                        />
-                                                                    </span>
-                                                                ))}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div className="mt-4 pt-3 border-top">
-                                            <h6 className="mb-3">Habilitar botones</h6>
-                                            <div className="row g-3">
-                                                <div className="col-12 col-md-8">
-                                                    <select
-                                                        id="inputTagsBotones"
-                                                        name="inputTagsBotones"
-                                                        className="form-select form-select-sm"
-                                                        defaultValue=""
-                                                    >
-                                                        <option value="">Seleccione un item</option>
-                                                        {configBotones.map((label) => (
-                                                            !tagBotones.includes(label) ? (
-                                                                <option key={label} value={label}>{label}</option>
-                                                            ) : null
-                                                        ))}
-                                                    </select>
-                                                </div>
-                                                <div className="col-12 col-md-4">
-                                                    <button
-                                                        type="button"
-                                                        className="btn btn-primary btn-sm w-100"
-                                                        onClick={() => handleAddTag('inputTagsBotones', tagBotones, setTagBotones)}
-                                                    >
-                                                        Agregar
-                                                    </button>
-                                                </div>
-                                                <div className="col-12">
-                                                    <div className="card">
-                                                        <div className="card-body d-flex flex-wrap gap-2">
-                                                            {tagBotones.map((tag) => (
-                                                                <span
-                                                                    key={tag}
-                                                                    className="badge bg-primary d-inline-flex align-items-center"
-                                                                >
-                                                                    {tag}
-                                                                    <button
-                                                                        type="button"
-                                                                        className="btn-close btn-close-white ms-2"
-                                                                        aria-label="Remove"
-                                                                        style={{ fontSize: '0.55rem' }}
-                                                                        onClick={() => handleRemoveTag(tag, tagBotones, setTagBotones)}
-                                                                    />
-                                                                </span>
-                                                            ))}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
+                                            <PermisosMatriz
+                                                menuCompleto={configSubMenuKeys}
+                                                botones={configBotones}
+                                                menu={tagMenu}
+                                                submenu={tagSubMenu}
+                                                botonesSel={tagBotones}
+                                                original={permisosOriginal}
+                                                onChange={({ menu, submenu, botones: b }) => {
+                                                    setTagMenu(menu);
+                                                    setTagSubMenu(submenu);
+                                                    setTagBotones(b);
+                                                }}
+                                            />
                                         </div>
                                 </div>
 

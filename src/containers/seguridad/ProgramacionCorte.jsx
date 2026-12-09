@@ -368,7 +368,7 @@ const ProgramacionCorte = () => {
   // para poblar el listado de checkboxes de cada filtro tipo Excel.
   const valoresUnicosColumna = useMemo(() => ({
     semana: [...new Set(filas.map((f) => String(f.Embarque?.semana?.consecutivo || '').trim()).filter(Boolean))].sort(),
-    fecha: [...new Set(filas.map((f) => String(f.fecha || '').trim()).filter(Boolean))].sort(),
+    fecha: [...new Set(filas.map((f) => String(f.fecha || '').trim()).filter(Boolean))].sort().reverse(),
     booking: [...new Set(filas.map((f) => String(f.booking || '').trim()).filter(Boolean))].sort(),
     transportadora: [...new Set(filas.map((f) => String(f.transportadora || '').trim()).filter(Boolean))].sort(),
     procesoEmpaque: [...new Set(filas.map((f) => String(f.proceso_empaque || '').trim()).filter(Boolean))].sort(),
@@ -463,7 +463,8 @@ const ProgramacionCorte = () => {
   // extractor (arriba, a nivel de modulo) para la misma columna logica.
   const filasFiltradasOrdenadas = useMemo(() => {
     const extractor = ordenColumna.columnKey && EXTRACTORES_ORDEN_CARGADA[ordenColumna.columnKey];
-    if (!extractor) return filasFiltradas;
+    // Sin orden elegido: fechas mas recientes primero.
+    if (!extractor) return [...filasFiltradas].sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
     const factor = ordenColumna.direccion === 'desc' ? -1 : 1;
     return [...filasFiltradas].sort((a, b) => (
       factor * String(extractor(a) || '').localeCompare(String(extractor(b) || ''), undefined, { numeric: true })
@@ -504,7 +505,7 @@ const ProgramacionCorte = () => {
 
   const comparativaFilasFiltradasOrdenadas = useMemo(() => {
     const extractor = ordenColumna.columnKey && EXTRACTORES_ORDEN_COMPARATIVA[ordenColumna.columnKey];
-    if (!extractor) return comparativaFilasFiltradas;
+    if (!extractor) return [...comparativaFilasFiltradas].sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
     const factor = ordenColumna.direccion === 'desc' ? -1 : 1;
     return [...comparativaFilasFiltradas].sort((a, b) => (
       factor * String(extractor(a) || '').localeCompare(String(extractor(b) || ''), undefined, { numeric: true })
