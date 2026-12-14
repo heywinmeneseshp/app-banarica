@@ -17,6 +17,9 @@ const endPoints = {
             process.env.NEXT_PUBLIC_AUTH_PASSWORD_POLICY_URL ||
             `${API}/api/${VERSION}/auth/password-policy/run`,
     },
+    formatos: {
+        proforma: (semana) => `${API}/api/${VERSION}/formatos/proforma?semana=${encodeURIComponent(semana)}`,
+    },
     informes: {
         exportado: (anho) => `${API}/api/${VERSION}/informes/exportado?anho=${encodeURIComponent(anho)}`,
     },

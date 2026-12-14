@@ -32,8 +32,7 @@ const menuCompleto = {
         ["/Transferencias", "Transferencias"],
         ["/Inspeccionados", "Inspeccionados"],
         ["/Devueltos", "Devueltos"],
-        ["/Transbordados", "Transbordados"],
-        ["/CartasAntinarcoticos", "Cartas antinarcoticos"]
+        ["/Transbordados", "Transbordados"]
     ],
     transporte: [
         ["/Programador", "Programador"],
@@ -64,6 +63,8 @@ const menuCompleto = {
     ],
     // Formatos: se agregan aqui a medida que se crean ([ruta, "Nombre"]).
     formatos: [
+        ["proforma", "Proforma"],
+        ["CartasAntinarcoticos", "Cartas antinarcoticos"],
     ],
 };
 

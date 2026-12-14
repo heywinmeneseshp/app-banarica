@@ -117,8 +117,11 @@ const Header = () => {
   const isSuperAdmin = useMemo(() => user?.id_rol === SUPER_ADMIN_ROLE, [user?.id_rol]);
 
   const hasMenuAccess = useCallback((menuName) => {
+    // Formatos es nueva: se muestra tambien si el usuario ya tiene alguna de sus pantallas (p. ej.
+    // Cartas antinarcoticos, que antes estaba en Seguridad) aunque su menu no tenga la seccion.
+    if (menuName === 'formatos' && (menuCompleto.formatos || []).some(([, label]) => configSubMenu.includes(label))) return true;
     return configMenu.includes(menuName) || isSuperAdmin;
-  }, [configMenu, isSuperAdmin]);
+  }, [configMenu, configSubMenu, isSuperAdmin]);
 
   const loadUserConfig = useCallback(async (usuario) => {
     setIsLoadingConfig(true);

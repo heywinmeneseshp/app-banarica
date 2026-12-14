@@ -80,7 +80,7 @@ export default function NuevoCombo({ setAlert, setOpen, item, open }) {
         { id: 'palets_por_contenedor', label: 'Palets por Contenedor', type: 'number' },
         { id: 'peso_neto', label: 'Peso Neto (kg)', type: 'number' },
         { id: 'peso_bruto', label: 'Peso Bruto (kg)', type: 'number' },
-        { id: 'precio_de_venta', label: 'Precio de Venta ($)', type: 'number', required: true }
+        { id: 'precio_de_venta', label: 'Precio FOB por caja (US$)', type: 'number', required: true }
     ]), []);
 
     const handleSubmit = async (event) => {

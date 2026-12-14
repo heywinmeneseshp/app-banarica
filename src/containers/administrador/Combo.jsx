@@ -43,7 +43,7 @@ export default function Combo() {
         "Palets x Cont.":     "palets_por_contenedor",
         "Peso N":              "peso_neto",
         "Peso B":              "peso_bruto",
-        "Precio":              "precio_de_venta",
+        "Precio FOB (US$)":    "precio_de_venta",
         "Editar":              "",
         "Activar":             "activo",
       }}

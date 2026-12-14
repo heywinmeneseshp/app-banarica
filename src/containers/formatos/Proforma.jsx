@@ -1,0 +1,266 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import axios from 'axios';
+import ExcelJS from 'exceljs';
+import { Button, Form, Modal } from 'react-bootstrap';
+import { FaCopy, FaExclamationTriangle, FaFileExcel } from 'react-icons/fa';
+import { actualizarCombos } from '@services/api/combos';
+import { FiDownload } from 'react-icons/fi';
+import { IoEyeSharp } from 'react-icons/io5';
+import { descargarProformaPdf, verProformaPdf } from '@utils/proformaPdf';
+import endPoints from '@services/api';
+import { listarSemanas } from '@services/api/semanas';
+
+// Formato "Proforma": una fila por embarque (booking) de la semana; cajas de la Programacion de Corte, valor FOB,
+// pesos y contenedores (lineas habilitadas del Listado).
+
+// Decimales de cada columna numerica (contenedores solo si no es exacto).
+const decimales = (key, v) => (key === 'fob' ? 2 : (key === 'contenedores' && !Number.isInteger(Math.round(Number(v || 0) * 10) / 10) ? 1 : 0));
+const fmt = (n, dec = 0) => Number(n || 0).toLocaleString('es-CO', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+
+const COLUMNAS = [
+  { key: 'n', label: 'N°' },
+  { key: 'semana', label: 'Semana' },
+  { key: 'embarque', label: 'Embarque', izq: true },
+  { key: 'motonave', label: 'Motonave', izq: true },
+  { key: 'booking', label: 'Booking' },
+  { key: 'viaje', label: 'Viaje' },
+  { key: 'sae', label: 'Sae' },
+  { key: 'anuncio', label: 'Anuncio' },
+  { key: 'fob', label: 'Vr FOB', num: true },
+  { key: 'cajas', label: 'Cajas', num: true },
+  { key: 'neto', label: 'Neto', num: true },
+  { key: 'bruto', label: 'Bruto', num: true },
+  { key: 'contenedores', label: 'Contenedores', num: true },
+];
+const SUMABLES = ['fob', 'cajas', 'neto', 'bruto', 'contenedores'];
+
+export default function Proforma() {
+  // Semanas por consecutivo (Sxx-yyyy), de la mas reciente a la mas antigua; por defecto la de hoy.
+  const [semanas, setSemanas] = useState([]);
+  const [semana, setSemana] = useState('');
+  const [filas, setFilas] = useState([]);
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState('');
+  const [copiado, setCopiado] = useState(false);
+  // Frutas (combos) de la semana sin precio FOB: alerta y modal para ponerles el precio.
+  const [sinPrecio, setSinPrecio] = useState([]);
+  const [modalPrecios, setModalPrecios] = useState(false);
+  const [precios, setPrecios] = useState({});
+  const [guardandoPrecios, setGuardandoPrecios] = useState(false);
+  const [errorPrecios, setErrorPrecios] = useState('');
+
+  useEffect(() => {
+    listarSemanas()
+      .then((lista) => {
+        const hoy = new Date().toISOString().slice(0, 10);
+        const ordenadas = (lista || [])
+          .filter((s) => s?.consecutivo)
+          .sort((a, b) => String(b.fecha_inicio || '').localeCompare(String(a.fecha_inicio || '')) || Number(b.id) - Number(a.id));
+        setSemanas(ordenadas);
+        const actual = ordenadas.find((s) => String(s.fecha_inicio || '').slice(0, 10) <= hoy && hoy <= String(s.fecha_fin || '').slice(0, 10));
+        setSemana((actual || ordenadas.find((s) => String(s.fecha_inicio || '').slice(0, 10) <= hoy) || ordenadas[0])?.consecutivo || '');
+      })
+      .catch(() => setError('No fue posible cargar las semanas.'));
+  }, []);
+
+  const cargar = useCallback(async () => {
+    if (!semana) return;
+    setCargando(true);
+    setError('');
+    try {
+      const res = await axios.get(endPoints.formatos.proforma(semana));
+      setFilas(res.data?.filas || []);
+      setSinPrecio(res.data?.sinPrecio || []);
+    } catch (e) {
+      setError(e?.response?.data?.message || 'No fue posible cargar la proforma.');
+      setFilas([]);
+      setSinPrecio([]);
+    } finally {
+      setCargando(false);
+    }
+  }, [semana]);
+
+  useEffect(() => { cargar(); }, [cargar]);
+
+  const totales = useMemo(() => SUMABLES.reduce((a, k) => ({ ...a, [k]: filas.reduce((s, f) => s + Number(f[k] || 0), 0) }), {}), [filas]);
+  const celda = (f, c) => (c.num ? fmt(f[c.key], decimales(c.key, f[c.key])) : f[c.key]);
+
+  const abrirPrecios = () => {
+    setPrecios({});
+    setErrorPrecios('');
+    setModalPrecios(true);
+  };
+
+  // Guarda el precio FOB (precio de venta del combo) de las frutas que tengan un valor escrito.
+  const guardarPrecios = async () => {
+    const cambios = sinPrecio
+      .map((c) => ({ c, v: Number(String(precios[c.consecutivo] ?? '').replace(',', '.')) }))
+      .filter(({ v }) => Number.isFinite(v) && v > 0);
+    if (!cambios.length) {
+      setErrorPrecios('Escriba al menos un precio mayor a 0.');
+      return;
+    }
+    setGuardandoPrecios(true);
+    setErrorPrecios('');
+    try {
+      for (const { c, v } of cambios) {
+        await actualizarCombos(c.consecutivo, { precio_de_venta: v });
+      }
+      setModalPrecios(false);
+      await cargar();
+    } catch (e) {
+      setErrorPrecios(e?.response?.data?.message || 'No fue posible guardar los precios.');
+    } finally {
+      setGuardandoPrecios(false);
+    }
+  };
+
+  const copiar = async () => {
+    const lineas = [COLUMNAS.map((c) => c.label).join('\t'), ...filas.map((f) => COLUMNAS.map((c) => celda(f, c)).join('\t'))];
+    await navigator.clipboard.writeText(lineas.join('\n'));
+    setCopiado(true);
+    setTimeout(() => setCopiado(false), 1500);
+  };
+
+  const descargarExcel = async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet(`Proforma ${semana}`);
+    ws.addRow(COLUMNAS.map((c) => c.label)).font = { bold: true };
+    filas.forEach((f) => ws.addRow(COLUMNAS.map((c) => f[c.key])));
+    const tot = ws.addRow(COLUMNAS.map((c, i) => (SUMABLES.includes(c.key) ? totales[c.key] : (i === 2 ? 'TOTAL' : ''))));
+    tot.font = { bold: true };
+    COLUMNAS.forEach((c, i) => {
+      const col = ws.getColumn(i + 1);
+      col.width = c.izq ? 30 : 14;
+      if (c.num) col.numFmt = c.key === 'fob' ? '#,##0.00' : (c.key === 'contenedores' ? '#,##0.#' : '#,##0');
+    });
+    const buf = await wb.xlsx.writeBuffer();
+    const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Proforma_${semana}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="container-fluid py-3 px-4">
+      <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <div className="me-auto">
+          <h4 className="mb-0 fw-bold">Proforma</h4>
+          <div className="small text-muted">Embarques de la semana: cajas de la Programación de Corte, valor FOB, pesos y contenedores</div>
+        </div>
+        {cargando && <span className="spinner-border spinner-border-sm text-secondary" role="status" />}
+        <Form.Select size="sm" style={{ width: '9rem' }} value={semana} onChange={(e) => setSemana(e.target.value)}>
+          {semanas.map((s) => <option key={s.id || s.consecutivo} value={s.consecutivo}>{s.consecutivo}</option>)}
+        </Form.Select>
+        {sinPrecio.length > 0 && (
+          <Button size="sm" variant="warning" onClick={abrirPrecios} title="Hay frutas de esta semana sin precio FOB">
+            <FaExclamationTriangle className="me-1" />{sinPrecio.length} sin precio FOB
+          </Button>
+        )}
+        <Button size="sm" variant="outline-secondary" onClick={copiar} disabled={!filas.length}>
+          <FaCopy className="me-1" />{copiado ? 'Copiado' : 'Copiar'}
+        </Button>
+        <Button size="sm" variant="success" onClick={descargarExcel} disabled={!filas.length}>
+          <FaFileExcel className="me-1" />Excel
+        </Button>
+      </div>
+      {error && <div className="alert alert-danger py-2 small">{error}</div>}
+
+      <style>{'.proforma-accion{background:none;border:0;padding:0;line-height:1;color:#9aa0a6;cursor:pointer}.proforma-accion:hover{color:#343a40}'}</style>
+      {/* Mismo diseno de la tabla del Listado de contenedores */}
+      <div className="table-responsive">
+        <table className="table table-striped table-bordered table-sm mt-2 text-center align-middle">
+          <thead className="align-middle">
+            <tr>
+              {COLUMNAS.map((c) => (
+                <th key={c.key} className="text-custom-small text-center">{c.label}</th>
+              ))}
+              <th className="text-custom-small text-center">PDF</th>
+            </tr>
+          </thead>
+          <tbody className="align-middle">
+            {!cargando && filas.length === 0 && (
+              <tr><td colSpan={COLUMNAS.length + 1} className="text-custom-small text-center text-muted py-4">No hay embarques con cajas en la semana {semana}.</td></tr>
+            )}
+            {filas.map((f) => (
+              <tr key={`${f.booking}-${f.n}`}>
+                {COLUMNAS.map((c) => (
+                  <td key={c.key} className="text-custom-small text-center text-nowrap">{celda(f, c)}</td>
+                ))}
+                <td className="text-custom-small text-center">
+                  <div className="d-flex justify-content-center gap-3">
+                    <button type="button" className="proforma-accion" title={`Ver factura proforma ${f.numero}`} onClick={() => verProformaPdf(f)}>
+                      <IoEyeSharp size={16} />
+                    </button>
+                    <button type="button" className="proforma-accion" title={`Descargar factura proforma ${f.numero}`} onClick={() => descargarProformaPdf(f)}>
+                      <FiDownload size={15} />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          {filas.length > 0 && (
+            <tfoot>
+              <tr>
+                {COLUMNAS.map((c, i) => (
+                  <th key={c.key} className="text-custom-small text-center text-nowrap">
+                    {SUMABLES.includes(c.key) ? fmt(totales[c.key], decimales(c.key, totales[c.key])) : (i === 2 ? 'TOTAL' : '')}
+                  </th>
+                ))}
+                <th />
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
+      <Modal show={modalPrecios} onHide={() => !guardandoPrecios && setModalPrecios(false)} centered>
+        <Modal.Header closeButton>
+          <Modal.Title className="h6 mb-0">Frutas sin precio FOB · {semana}</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <p className="small text-muted mb-2">
+            Estas frutas tienen cajas en la Programación de Corte de la semana y no tienen precio FOB. El precio se guarda en el combo (Maestros → Combos) y aplica a todas las semanas.
+          </p>
+          <table className="table table-sm table-bordered align-middle mb-0">
+            <thead>
+              <tr>
+                <th className="text-custom-small">Fruta</th>
+                <th className="text-custom-small text-center">Cajas</th>
+                <th className="text-custom-small text-center" style={{ width: '9rem' }}>Precio FOB (US$/caja)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sinPrecio.map((c) => (
+                <tr key={c.consecutivo}>
+                  <td className="text-custom-small">{c.nombre} <span className="text-muted">({c.consecutivo})</span></td>
+                  <td className="text-custom-small text-center">{fmt(c.cajas)}</td>
+                  <td>
+                    <Form.Control
+                      size="sm"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="0,00"
+                      value={precios[c.consecutivo] ?? ''}
+                      onChange={(e) => setPrecios((p) => ({ ...p, [c.consecutivo]: e.target.value }))}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {errorPrecios && <div className="text-danger small mt-2">{errorPrecios}</div>}
+        </Modal.Body>
+        <Modal.Footer className="py-2">
+          <Button size="sm" variant="outline-secondary" onClick={() => setModalPrecios(false)} disabled={guardandoPrecios}>Cancelar</Button>
+          <Button size="sm" variant="primary" onClick={guardarPrecios} disabled={guardandoPrecios}>
+            {guardandoPrecios ? 'Guardando…' : 'Guardar precios'}
+          </Button>
+        </Modal.Footer>
+      </Modal>
+    </div>
+  );
+}

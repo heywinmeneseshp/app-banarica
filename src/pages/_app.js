@@ -19,7 +19,7 @@ import { instalarOffline } from '@utils/offline/instalar';
 // Modo offline: antes de cualquier llamada a la API (guarda consultas y envia la cola offline).
 if (typeof window !== 'undefined') instalarOffline();
 
-const appShellRoutes = ['/', '/Seguridad/[item]', '/Transporte/[item]', '/Almacen/[item]', '/Informes/[item]', '/Maestros/[item]', '/Costos/[item]'];
+const appShellRoutes = ['/', '/Seguridad/[item]', '/Transporte/[item]', '/Almacen/[item]', '/Informes/[item]', '/Maestros/[item]', '/Costos/[item]', '/Formatos/[item]'];
 
 function AppShell({ Component, pageProps, useAppShell }) {
     const { user } = useAuth();
