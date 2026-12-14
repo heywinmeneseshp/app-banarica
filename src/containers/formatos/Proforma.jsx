@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import ExcelJS from 'exceljs';
 import { Button, Form, Modal } from 'react-bootstrap';
-import { FaCopy, FaExclamationTriangle, FaFileExcel } from 'react-icons/fa';
+import { FaCog, FaCopy, FaExclamationTriangle, FaFileExcel } from 'react-icons/fa';
+import { actualizarModulo, encontrarModulo } from '@services/api/configuracion';
+import { listarUsuariosConFirma } from '@services/api/firmas';
 import { actualizarCombos } from '@services/api/combos';
 import { FiDownload } from 'react-icons/fi';
 import { IoEyeSharp } from 'react-icons/io5';
@@ -21,6 +23,7 @@ const COLUMNAS = [
   { key: 'n', label: 'N°' },
   { key: 'semana', label: 'Semana' },
   { key: 'embarque', label: 'Embarque', izq: true },
+  { key: 'lugar', label: 'Lugar' },
   { key: 'motonave', label: 'Motonave', izq: true },
   { key: 'booking', label: 'Booking' },
   { key: 'viaje', label: 'Viaje' },
@@ -48,6 +51,17 @@ export default function Proforma() {
   const [precios, setPrecios] = useState({});
   const [guardandoPrecios, setGuardandoPrecios] = useState(false);
   const [errorPrecios, setErrorPrecios] = useState('');
+  // Configuracion: que procesos de empaque del corte son Puerto (los demas son Finca).
+  const [procesos, setProcesos] = useState([]);
+  const [procesosPuerto, setProcesosPuerto] = useState([]);
+  const [modalConfig, setModalConfig] = useState(false);
+  const [seleccionPuerto, setSeleccionPuerto] = useState([]);
+  // Firmante de la factura proforma: usuario cuyo nombre y firma salen en el PDF.
+  const [firmante, setFirmante] = useState(null);
+  const [usuariosFirma, setUsuariosFirma] = useState([]);
+  const [seleccionFirmante, setSeleccionFirmante] = useState('');
+  const [guardandoConfig, setGuardandoConfig] = useState(false);
+  const [errorConfig, setErrorConfig] = useState('');
 
   useEffect(() => {
     listarSemanas()
@@ -71,6 +85,9 @@ export default function Proforma() {
       const res = await axios.get(endPoints.formatos.proforma(semana));
       setFilas(res.data?.filas || []);
       setSinPrecio(res.data?.sinPrecio || []);
+      setProcesos(res.data?.procesos || []);
+      setProcesosPuerto(res.data?.procesosPuerto || []);
+      setFirmante(res.data?.firmante || null);
     } catch (e) {
       setError(e?.response?.data?.message || 'No fue posible cargar la proforma.');
       setFilas([]);
@@ -84,6 +101,36 @@ export default function Proforma() {
 
   const totales = useMemo(() => SUMABLES.reduce((a, k) => ({ ...a, [k]: filas.reduce((s, f) => s + Number(f[k] || 0), 0) }), {}), [filas]);
   const celda = (f, c) => (c.num ? fmt(f[c.key], decimales(c.key, f[c.key])) : f[c.key]);
+
+  const abrirConfig = () => {
+    setSeleccionPuerto(procesosPuerto);
+    setSeleccionFirmante(firmante?.username || '');
+    setErrorConfig('');
+    setModalConfig(true);
+    listarUsuariosConFirma().then(setUsuariosFirma).catch(() => setUsuariosFirma([]));
+  };
+
+  const guardarConfig = async () => {
+    setGuardandoConfig(true);
+    setErrorConfig('');
+    try {
+      // encontrarModulo crea el modulo "Proforma" si no existe; se conservan sus otros detalles.
+      const actual = await encontrarModulo('Proforma', { syncWeeks: false });
+      let detalles = {};
+      try {
+        detalles = JSON.parse(actual?.[0]?.detalles || '{}') || {};
+      } catch {
+        detalles = {};
+      }
+      await actualizarModulo({ modulo: 'Proforma', detalles: JSON.stringify({ ...detalles, procesosPuerto: seleccionPuerto, firmante: seleccionFirmante || null }) });
+      setModalConfig(false);
+      await cargar();
+    } catch (e) {
+      setErrorConfig(e?.response?.data?.message || 'No fue posible guardar la configuración.');
+    } finally {
+      setGuardandoConfig(false);
+    }
+  };
 
   const abrirPrecios = () => {
     setPrecios({});
@@ -159,6 +206,9 @@ export default function Proforma() {
             <FaExclamationTriangle className="me-1" />{sinPrecio.length} sin precio FOB
           </Button>
         )}
+        <Button size="sm" variant="link" className="border-0 text-secondary px-1 shadow-none" onClick={abrirConfig} title="Configurar qué procesos de empaque son Finca y cuáles Puerto">
+          <FaCog />
+        </Button>
         <Button size="sm" variant="outline-secondary" onClick={copiar} disabled={!filas.length}>
           <FaCopy className="me-1" />{copiado ? 'Copiado' : 'Copiar'}
         </Button>
@@ -191,10 +241,10 @@ export default function Proforma() {
                 ))}
                 <td className="text-custom-small text-center">
                   <div className="d-flex justify-content-center gap-3">
-                    <button type="button" className="proforma-accion" title={`Ver factura proforma ${f.numero}`} onClick={() => verProformaPdf(f)}>
+                    <button type="button" className="proforma-accion" title={`Ver factura proforma ${f.numero}`} onClick={() => verProformaPdf({ ...f, firmante })}>
                       <IoEyeSharp size={16} />
                     </button>
-                    <button type="button" className="proforma-accion" title={`Descargar factura proforma ${f.numero}`} onClick={() => descargarProformaPdf(f)}>
+                    <button type="button" className="proforma-accion" title={`Descargar factura proforma ${f.numero}`} onClick={() => descargarProformaPdf({ ...f, firmante })}>
                       <FiDownload size={15} />
                     </button>
                   </div>
@@ -216,6 +266,65 @@ export default function Proforma() {
           )}
         </table>
       </div>
+      <Modal show={modalConfig} onHide={() => !guardandoConfig && setModalConfig(false)} centered>
+        <Modal.Header closeButton>
+          <Modal.Title className="h6 mb-0">Configuración de la proforma</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <p className="small text-muted mb-2">
+            Elija a qué lugar corresponde cada proceso de empaque de la Programación de Corte. Cada embarque de la Proforma se separa en una línea de Finca y otra de Puerto.
+          </p>
+          <table className="table table-sm table-bordered align-middle mb-0">
+            <thead>
+              <tr>
+                <th className="text-custom-small">Proceso de empaque</th>
+                <th className="text-custom-small text-center">Finca</th>
+                <th className="text-custom-small text-center">Puerto</th>
+              </tr>
+            </thead>
+            <tbody>
+              {procesos.length === 0 && (
+                <tr><td colSpan={3} className="text-custom-small text-muted text-center">No hay procesos de empaque en la Programación de Corte.</td></tr>
+              )}
+              {procesos.map((p) => {
+                const esPuerto = seleccionPuerto.includes(p);
+                const poner = (puerto) => setSeleccionPuerto((s) => (puerto ? [...new Set([...s, p])] : s.filter((x) => x !== p)));
+                return (
+                  <tr key={p}>
+                    <td className="text-custom-small">{p}</td>
+                    <td className="text-center">
+                      <Form.Check type="radio" name={`lugar-${p}`} checked={!esPuerto} onChange={() => poner(false)} aria-label={`${p} es Finca`} />
+                    </td>
+                    <td className="text-center">
+                      <Form.Check type="radio" name={`lugar-${p}`} checked={esPuerto} onChange={() => poner(true)} aria-label={`${p} es Puerto`} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div className="mt-3">
+            <Form.Label className="small fw-semibold mb-1">Firmante de la factura proforma</Form.Label>
+            <Form.Select size="sm" value={seleccionFirmante} onChange={(e) => setSeleccionFirmante(e.target.value)}>
+              <option value="">— Sin firmante —</option>
+              {seleccionFirmante && !usuariosFirma.some((u) => u.username === seleccionFirmante) && (
+                <option value={seleccionFirmante}>{firmante?.nombre || seleccionFirmante} (sin firma cargada)</option>
+              )}
+              {usuariosFirma.map((u) => (
+                <option key={u.username} value={u.username}>{[u.nombre, u.apellido].filter(Boolean).join(' ') || u.username}</option>
+              ))}
+            </Form.Select>
+            <div className="form-text">Solo aparecen los usuarios que cargaron su firma en «Mi perfil». Su nombre y firma salen en el PDF.</div>
+          </div>
+          {errorConfig && <div className="text-danger small mt-2">{errorConfig}</div>}
+        </Modal.Body>
+        <Modal.Footer className="py-2">
+          <Button size="sm" variant="outline-secondary" onClick={() => setModalConfig(false)} disabled={guardandoConfig}>Cancelar</Button>
+          <Button size="sm" variant="primary" onClick={guardarConfig} disabled={guardandoConfig}>
+            {guardandoConfig ? 'Guardando…' : 'Guardar'}
+          </Button>
+        </Modal.Footer>
+      </Modal>
       <Modal show={modalPrecios} onHide={() => !guardandoPrecios && setModalPrecios(false)} centered>
         <Modal.Header closeButton>
           <Modal.Title className="h6 mb-0">Frutas sin precio FOB · {semana}</Modal.Title>
