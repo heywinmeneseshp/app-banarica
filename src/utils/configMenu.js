@@ -59,7 +59,11 @@ const menuCompleto = {
         ["pedidos", "Pedidos"],
         ["stock", "Stock"],
         ["traslados", "Traslados"],
-        ["temperatura", "Termógrafos"]
+        ["temperatura", "Termógrafos"],
+        ["exportado", "Exportado"]
+    ],
+    // Formatos: se agregan aqui a medida que se crean ([ruta, "Nombre"]).
+    formatos: [
     ],
 };
 

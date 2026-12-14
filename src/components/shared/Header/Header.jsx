@@ -213,6 +213,11 @@ const Header = () => {
       items: menuCompleto.almacen,
       onItemClick: (item) => router.push(`/Almacen/${item[0]}`)
     },
+    formatos: {
+      title: "Formatos",
+      items: menuCompleto.formatos,
+      onItemClick: (item) => router.push(`/Formatos/${item[0]}`)
+    },
     informes: {
       title: "Informes",
       items: menuCompleto.informes,
@@ -281,6 +286,7 @@ const Header = () => {
               {renderMenu('costos')}
               {renderMenu('almacen')}
               {renderMenu('informes')}
+              {renderMenu('formatos')}
             </Nav>
 
             <div className="d-flex flex-column flex-lg-row align-items-stretch align-items-lg-center justify-content-lg-end gap-2 w-100 w-lg-auto mt-3 mt-lg-0 ms-lg-auto">

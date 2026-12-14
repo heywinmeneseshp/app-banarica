@@ -6,6 +6,7 @@ import InfoStock from "@containers/informes/InfoStock";
 import InfoTraslados from "@containers/informes/InfoTraslados";
 import InfoPedidos from "@containers/informes/InfoPedidos";
 import InfoTemperatura from "@containers/informes/InfoTemperatura";
+import InfoExportado from "@containers/informes/InfoExportado";
 
 export default function Informes() {
     const { query } = useRouter();
@@ -18,6 +19,7 @@ export default function Informes() {
             {item === "stock" && <InfoStock />}
             {item === "traslados" && <InfoTraslados />}
             {item === "temperatura" && <InfoTemperatura />}
+            {item === "exportado" && <InfoExportado />}
         </div>
     );
 }

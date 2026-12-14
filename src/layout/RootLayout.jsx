@@ -5,7 +5,7 @@ import Footer from '@components/shared/Footer/Footer';
 
 export default function RootLayout({ children, showChrome = false }) {
   const router = useRouter();
-  const isOperationalRoute = ['/Seguridad', '/Movimiento', '/tracecode', '/cartas', '/Transporte', '/Almacen', '/Informes'].some((prefix) => (
+  const isOperationalRoute = ['/Seguridad', '/Movimiento', '/tracecode', '/cartas', '/Transporte', '/Almacen', '/Informes', '/Formatos'].some((prefix) => (
     router.pathname.startsWith(prefix) || router.asPath.startsWith(prefix)
   ));
 

@@ -41,7 +41,7 @@ export function claveDeRuta(pathname = '', query = {}) {
   if (!item) return null;
   const partes = pathname.split('/').filter(Boolean);
   const grupo = String(partes[0] || '').toLowerCase();
-  const mapa = { seguridad: 'seguridad', transporte: 'transporte', costos: 'costos', almacen: 'almacen', informes: 'informes', maestros: 'maestros' };
+  const mapa = { seguridad: 'seguridad', transporte: 'transporte', costos: 'costos', almacen: 'almacen', informes: 'informes', maestros: 'maestros', formatos: 'formatos' };
   const menu = mapa[grupo];
   if (!menu) return null;
   return ['seguridad', 'transporte'].includes(menu) ? `${menu}:/${item}` : `${menu}:${item}`;

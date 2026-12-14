@@ -13,6 +13,7 @@ const NOMBRES_SECCION = {
   costos: 'Costos',
   almacen: 'Almacén',
   informes: 'Informes',
+  formatos: 'Formatos',
 };
 
 // Prefijo del boton -> [seccion, pantalla] donde se muestra.
