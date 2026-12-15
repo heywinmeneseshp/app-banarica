@@ -14,6 +14,7 @@ import {
 import { listarTransportadoras } from '@services/api/transportadoras';
 import { actualizarModulo, eliminarPerfilPermisos, encontrarModulo, listarModulos } from '@services/api/configuracion';
 import PermisosMatriz from './PermisosMatriz';
+import { guardarFirmaDe, obtenerFirmaDe } from '@services/api/firmas';
 import { botones, menuCompleto, pantallasInicio } from 'utils/configMenu';
 
 const PROFILE_PREFIX = 'perfil:';
@@ -69,6 +70,39 @@ export default function NuevoUsuario({ setAlert, setOpen, user }) {
     const [isSavingProfile, setIsSavingProfile] = useState(false);
     const [loading, setLoading] = useState(false);
     const [pantallaInicio, setPantallaInicio] = useState('/');
+    // Firma del usuario editado (la carga el super administrador; se guarda al elegir la imagen).
+    const [firma, setFirma] = useState(null);
+    const [firmaCargando, setFirmaCargando] = useState(false);
+    const [firmaError, setFirmaError] = useState('');
+
+    useEffect(() => {
+        if (!user?.username) return;
+        obtenerFirmaDe(user.username).then((d) => setFirma(d.firma || null)).catch(() => setFirma(null));
+    }, [user?.username]);
+
+    const cambiarFirma = async (valor) => {
+        setFirmaCargando(true);
+        setFirmaError('');
+        try {
+            const r = await guardarFirmaDe(user.username, valor);
+            setFirma(r?.firma || null);
+        } catch (e) {
+            setFirmaError(e?.response?.data?.message || 'No fue posible guardar la firma.');
+        } finally {
+            setFirmaCargando(false);
+        }
+    };
+
+    const elegirFirma = (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+        if (!['image/png', 'image/jpeg'].includes(file.type)) { setFirmaError('La firma debe ser una imagen PNG o JPG.'); return; }
+        if (file.size > 1.5 * 1024 * 1024) { setFirmaError('La imagen es muy grande (máximo 1,5 MB).'); return; }
+        const reader = new FileReader();
+        reader.onload = () => cambiarFirma(reader.result);
+        reader.readAsDataURL(file);
+    };
 
     const isEditing = Boolean(user);
     const actionLabel = isEditing ? 'Editar usuario' : 'Agregar usuario';
@@ -452,6 +486,8 @@ export default function NuevoUsuario({ setAlert, setOpen, user }) {
             email: formData.get('email'),
             password: formData.get('password'),
             tel: formData.get('tel'),
+            cargo: (formData.get('cargo') || '').trim(),
+            cedula: (formData.get('cedula') || '').trim(),
             id_rol: formData.get('id_rol'),
             isBlock: false
         };
@@ -577,6 +613,7 @@ export default function NuevoUsuario({ setAlert, setOpen, user }) {
                                         ['permisos', 'Permisos'],
                                         ['almacenes', 'Almacenes'],
                                         ['transportadoras', 'Transportadoras'],
+                                        ...(user?.username ? [['firma', 'Firma']] : []),
                                     ].map(([tabKey, label]) => (
                                         <button
                                             key={tabKey}
@@ -681,6 +718,32 @@ export default function NuevoUsuario({ setAlert, setOpen, user }) {
                                             </div>
 
                                             <div className="col-12 col-md-3">
+                                                <label htmlFor="cedula" className="form-label">Identificación (C.C.)</label>
+                                                <input
+                                                    defaultValue={user?.cedula || ''}
+                                                    id="cedula"
+                                                    name="cedula"
+                                                    type="text"
+                                                    maxLength={30}
+                                                    className="form-control form-control-sm"
+                                                    placeholder="Para la firma de formatos"
+                                                />
+                                            </div>
+
+                                            <div className="col-12 col-md-3">
+                                                <label htmlFor="cargo" className="form-label">Cargo</label>
+                                                <input
+                                                    defaultValue={user?.cargo || ''}
+                                                    id="cargo"
+                                                    name="cargo"
+                                                    type="text"
+                                                    maxLength={255}
+                                                    className="form-control form-control-sm"
+                                                    placeholder="Ej.: Coordinador logístico"
+                                                />
+                                            </div>
+
+                                            <div className="col-12 col-md-3">
                                                 <label htmlFor="id_rol" className="form-label">Rol</label>
                                                 <select
                                                     id="id_rol"
@@ -743,6 +806,36 @@ export default function NuevoUsuario({ setAlert, setOpen, user }) {
                                             </div>
                                         )}
                                     </div>
+
+                                {/* Tab: Firma (solo al editar) */}
+                                {user?.username && (
+                                    <div style={{ display: activeTab === 'firma' ? '' : 'none' }}>
+                                        <div className="small text-muted mb-2">
+                                            Firma de <strong>{user.username}</strong> para los formatos (proforma, cartas). Se guarda al elegir la imagen.
+                                        </div>
+                                        {firmaError && <div className="alert alert-danger py-1 px-2 small">{firmaError}</div>}
+                                        <label
+                                            className={`d-flex align-items-center justify-content-center border border-secondary-subtle rounded bg-white m-0 p-2 ${firmaCargando ? 'opacity-50' : ''}`}
+                                            style={{ height: 160, maxWidth: 420, borderStyle: 'dashed', cursor: 'pointer' }}
+                                            title={firma ? 'Cambiar firma' : 'Cargar firma'}
+                                        >
+                                            {firma
+                                                ? <img src={firma} alt="Firma" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /* eslint-disable-line @next/next/no-img-element */ />
+                                                : <span className="text-muted small">Haz clic para cargar la firma (PNG o JPG, máx. 1,5 MB)</span>}
+                                            <input type="file" accept="image/png,image/jpeg" className="d-none" disabled={firmaCargando} onChange={elegirFirma} />
+                                        </label>
+                                        {firma && (
+                                            <button
+                                                type="button"
+                                                className="btn btn-sm btn-outline-danger mt-2"
+                                                disabled={firmaCargando}
+                                                onClick={() => { if (window.confirm(`¿Quitar la firma de ${user.username}?`)) cambiarFirma(null); }}
+                                            >
+                                                Quitar firma
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
 
                                 {/* Tab: Permisos */}
                                 <div style={{ display: activeTab === 'permisos' ? '' : 'none' }}>

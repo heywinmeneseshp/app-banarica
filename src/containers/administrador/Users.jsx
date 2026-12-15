@@ -183,7 +183,7 @@ useEffect(() => {
                     <button onClick={handleNuevo} type="button" className="btn btn-success btn-sm w-100">Nuevo</button>
                 </div>
                 <div className="col-12 col-md-5">
-                    <input ref={buscardorRef} onChange={onChangeBuscador} className="form-control form-control-sm" type="text" placeholder="Buscar"></input>
+                    <input ref={buscardorRef} onChange={onChangeBuscador} className="form-control form-control-sm" type="text" placeholder="Buscar por usuario o nombre"></input>
                 </div>
                 <div className="col-12 col-md-3">
                     <select
