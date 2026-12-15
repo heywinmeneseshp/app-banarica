@@ -117,7 +117,14 @@ export default function ValidarSellosProgramador() {
   const router = useRouter();
   const { getUser } = useAuth();
   const user = getUser() || {};
-  const [contenedor, setContenedor] = useState("");
+  const [contenedor, setContenedor] = useState(""); // contenedor o placa, segun el modo
+  // Modo de busqueda: «contenedor» (luego sigue a Inspeccion vacio) o «vehiculo» (por placa).
+  const [modo, setModo] = useState("contenedor");
+  const esVehiculo = modo === "vehiculo";
+  // Vehiculo: movimientos del ultimo dia con seriales, para elegir cual se verifica.
+  const [movimientos, setMovimientos] = useState([]);
+  const [productosConfig, setProductosConfig] = useState([]);
+  const etiqueta = esVehiculo ? "vehiculo" : "contenedor";
   const [programacion, setProgramacion] = useState(null);
   const [sealRows, setSealRows] = useState([]);
   const [verified, setVerified] = useState(false);
@@ -170,12 +177,26 @@ export default function ValidarSellosProgramador() {
     return { products, emails };
   };
 
+  const seleccionarMovimiento = (row, products = productosConfig) => {
+    const nextSealRows = buildSealRows(row, products);
+    setProgramacion(row);
+    setSealRows(nextSealRows);
+    setVerified(false);
+    setVerificationDiffs([]);
+    setDiscrepancyReported(false);
+    if (!nextSealRows.every((item) => item.completo)) {
+      setMessage("El movimiento tiene sellos pendientes. Completa los sellos del Programador antes de verificar.");
+      return;
+    }
+    setMessage("Sellos completos. Verifica fisicamente los sellos para continuar.");
+  };
+
   const buscarContenedor = async (event) => {
     event.preventDefault();
     const contenedorValue = normalizeUppercase(contenedor);
 
     if (!contenedorValue) {
-      setMessage("Ingresa un numero de contenedor.");
+      setMessage(esVehiculo ? "Ingresa la placa del vehiculo." : "Ingresa un numero de contenedor.");
       return;
     }
 
@@ -190,11 +211,14 @@ export default function ValidarSellosProgramador() {
       setVerifyMessage("");
       setVerificationDiffs([]);
       setDiscrepancyReported(false);
+      setMovimientos([]);
 
       const [configData, programacionesResponse] = await Promise.all([
         loadConfigData(),
+        // Solo los ultimos 90 dias: desde 2024 ya hay casi 2000 lineas y, como vienen de la mas antigua
+        // a la mas reciente, el limite dejaba por fuera las lineas nuevas.
         paginarProgramaciones(1, 2000, {
-          fecha: "2024-01-01",
+          fecha: new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10),
           fechaFin: "2099-12-31",
         }),
       ]);
@@ -205,10 +229,40 @@ export default function ValidarSellosProgramador() {
         normalizeStatus(row?.estado_listado || "pendiente") === "pendiente"
         && !hasSealReview(row)
       ));
+      // Vehiculo: la linea pendiente mas reciente con esa placa.
+      // Vehiculo: no depende del Listado de contenedores. Se muestran los movimientos del ultimo dia
+      // en que el vehiculo tuvo seriales asignados en el Programador, para elegir cual se verifica.
+      if (esVehiculo) {
+        const conSellos = rows
+          .filter((row) => normalizeCompare(row?.vehiculo?.placa || row?.vehiculo_id) === normalizeCompare(contenedorValue))
+          .filter((row) => getProgramadorSeriales(row).length > 0);
+        if (!conSellos.length) {
+          setMovimientos([]);
+          setMessage(`El vehiculo ${contenedorValue} no tiene movimientos con seriales en el Programador (ultimos 90 dias).`);
+          return;
+        }
+        const ultimoDia = conSellos.map((row) => String(row?.fecha || "").slice(0, 10)).sort().pop();
+        const delDia = conSellos
+          .filter((row) => String(row?.fecha || "").slice(0, 10) === ultimoDia)
+          .sort((a, b) => Number(a?.id || 0) - Number(b?.id || 0));
+        setProductosConfig(configData.products);
+        setMovimientos(delDia);
+        const pendientes = delDia.filter((row) => !hasSealReview(row));
+        if (pendientes.length === 1) {
+          seleccionarMovimiento(pendientes[0], configData.products);
+        } else {
+          setMessage(pendientes.length
+            ? `Movimientos del ${ultimoDia} con seriales: elige cual verificar.`
+            : `Los movimientos del ${ultimoDia} ya tienen revision de sellos.`);
+        }
+        return;
+      }
       const found = pendingRows.find((row) => normalizeCompare(row?.contenedor) === normalizeCompare(contenedorValue));
 
       if (!found) {
-        setMessage(`No se encontro el contenedor ${contenedorValue} en lineas pendientes sin revision previa del Programador.`);
+        setMessage(esVehiculo
+          ? `No se encontro el vehiculo ${contenedorValue} en lineas del Programador sin revision previa de sellos.`
+          : `No se encontro el contenedor ${contenedorValue} en lineas pendientes sin revision previa del Programador.`);
         return;
       }
 
@@ -217,12 +271,12 @@ export default function ValidarSellosProgramador() {
       setSealRows(nextSealRows);
 
       if (!nextSealRows.length) {
-        setMessage("El contenedor existe en Programador, pero no tiene sellos relacionados.");
+        setMessage(`El ${etiqueta} existe en Programador, pero no tiene sellos relacionados.`);
         return;
       }
 
       if (!nextSealRows.every((item) => item.completo)) {
-        setMessage("El contenedor tiene sellos pendientes. Completa los sellos del Programador antes de inspeccionar.");
+        setMessage(`El ${etiqueta} tiene sellos pendientes. Completa los sellos del Programador antes de inspeccionar.`);
         return;
       }
 
@@ -281,7 +335,7 @@ export default function ValidarSellosProgramador() {
     const cuerpo = `
       <div style="font-family: Arial, sans-serif; color: #333;">
         <h2 style="color: #d9534f;">ALERTA: Inconsistencias en sellos del programador</h2>
-        <p><b>Contenedor:</b> ${programacion?.contenedor || ""}</p>
+        <p><b>${esVehiculo ? "Vehiculo (placa)" : "Contenedor"}:</b> ${esVehiculo ? (programacion?.vehiculo?.placa || "") : (programacion?.contenedor || "")}</p>
         <p><b>Fecha:</b> ${programacion?.fecha || ""}</p>
         <p>Se detectaron diferencias entre los sellos registrados en la app y los sellos fisicos revisados.</p>
         <table style="width: 100%; border-collapse: collapse; font-family: Arial, sans-serif; font-size: 14px;">
@@ -299,7 +353,7 @@ export default function ValidarSellosProgramador() {
 
     const result = await enviarEmail(
       alertEmails,
-      `Alerta: diferencias en sellos del programador - ${programacion?.contenedor || ""}`,
+      `Alerta: diferencias en sellos del programador - ${esVehiculo ? `vehiculo ${programacion?.vehiculo?.placa || ""}` : (programacion?.contenedor || "")}`,
       cuerpo
     );
     return {
@@ -363,8 +417,8 @@ export default function ValidarSellosProgramador() {
       setShowVerifyModal(false);
       setMessage(
         alertResult.success
-          ? `Hay diferencias en sellos. Se envio la alerta a: ${alertEmails}. Finaliza esta revision para continuar con otro contenedor.`
-          : `Hay diferencias en sellos. ${alertResult.message} Finaliza esta revision para continuar con otro contenedor.`
+          ? `Hay diferencias en sellos. Se envio la alerta a: ${alertEmails}. Finaliza esta revision para continuar con otro ${etiqueta}.`
+          : `Hay diferencias en sellos. ${alertResult.message} Finaliza esta revision para continuar con otro ${etiqueta}.`
       );
       return;
     }
@@ -380,7 +434,29 @@ export default function ValidarSellosProgramador() {
     setVerificationDiffs([]);
     setDiscrepancyReported(false);
     setShowVerifyModal(false);
-    setMessage("Sellos verificados correctamente. Puedes continuar a Inspeccion Vacio.");
+    setMessage(esVehiculo ? "Sellos del vehiculo verificados correctamente." : "Sellos verificados correctamente. Puedes continuar a Inspeccion Vacio.");
+  };
+
+  const cambiarModo = (nuevo) => {
+    if (nuevo === modo) return;
+    setModo(nuevo);
+    setMovimientos([]);
+    setContenedor("");
+    setProgramacion(null);
+    setSealRows([]);
+    setVerified(false);
+    setVerificationDiffs([]);
+    setDiscrepancyReported(false);
+    setMessage("");
+  };
+
+  const finalizarRevisionVehiculo = () => {
+    setContenedor("");
+    setMovimientos([]);
+    setProgramacion(null);
+    setSealRows([]);
+    setVerified(false);
+    setMessage("Revision del vehiculo finalizada.");
   };
 
   const finalizarRevisionConDiferencia = () => {
@@ -418,10 +494,15 @@ export default function ValidarSellosProgramador() {
       </div>
 
       <form className="border rounded bg-light p-3 p-md-4 mb-3" onSubmit={buscarContenedor}>
+        {/* Que se verifica: sellos de un contenedor o de un vehiculo */}
+        <div className="btn-group mb-3" role="group" aria-label="Tipo de verificacion">
+          <button type="button" className={`btn ${!esVehiculo ? "btn-primary" : "btn-outline-primary"}`} onClick={() => cambiarModo("contenedor")}>Contenedores</button>
+          <button type="button" className={`btn ${esVehiculo ? "btn-primary" : "btn-outline-primary"}`} onClick={() => cambiarModo("vehiculo")}>Vehículos</button>
+        </div>
         <div className="row g-3 align-items-end">
           <div className="col-12 col-lg-5">
             <label htmlFor="contenedor-programador-validacion" className="form-label fw-semibold">
-              Contenedor
+              {esVehiculo ? "Placa del vehículo" : "Contenedor"}
             </label>
             <input
               id="contenedor-programador-validacion"
@@ -429,7 +510,7 @@ export default function ValidarSellosProgramador() {
               className="form-control form-control-lg"
               value={contenedor}
               onChange={(event) => setContenedor(normalizeUppercase(event.target.value))}
-              placeholder="CGMU5383374"
+              placeholder={esVehiculo ? "ABC123" : "CGMU5383374"}
             />
           </div>
           <div className="col-12 col-sm-4 col-lg-2">
@@ -449,6 +530,11 @@ export default function ValidarSellosProgramador() {
               <button type="button" className="btn btn-outline-danger btn-lg w-100 text-nowrap" onClick={finalizarRevisionConDiferencia}>
                 Finalizar revision
               </button>
+            ) : esVehiculo ? (
+              <button type="button" className="btn btn-success btn-lg w-100 text-nowrap" disabled={!canContinue} onClick={finalizarRevisionVehiculo}>
+                <FaCheckCircle className="me-2" />
+                Finalizar revision
+              </button>
             ) : (
               <button type="button" className="btn btn-success btn-lg w-100 text-nowrap" disabled={!canContinue} onClick={irAInspeccionVacio}>
                 <FaArrowRight className="me-2" />
@@ -466,14 +552,42 @@ export default function ValidarSellosProgramador() {
         </div>
       )}
 
+      {esVehiculo && movimientos.length > 0 && (
+        <div className="border rounded bg-white p-3 mb-3">
+          <div className="fw-semibold mb-2">Movimientos del {String(movimientos[0]?.fecha || "").slice(0, 10)} con seriales</div>
+          <div className="row g-2">
+            {movimientos.map((row) => {
+              const revisado = hasSealReview(row);
+              const activo = programacion?.id === row.id;
+              const sellos = getProgramadorSeriales(row);
+              return (
+                <div className="col-12 col-md-6 col-xl-4" key={row.id}>
+                  <button type="button" disabled={revisado} onClick={() => seleccionarMovimiento(row)}
+                    className={`w-100 text-start border rounded p-2 ${activo ? "border-primary bg-primary-subtle" : "bg-light"}`}>
+                    <div className="d-flex justify-content-between gap-2">
+                      <span className="fw-semibold">{row.movimiento || "Movimiento"}</span>
+                      <span className={`badge ${revisado ? "bg-success" : "bg-secondary"}`}>{revisado ? "Revisado" : `${sellos.length} sello(s)`}</span>
+                    </div>
+                    <div className="small text-muted">
+                      {[row.contenedor && `Contenedor ${row.contenedor}`, [row.ruta?.ubicacion_1?.ubicacion, row.ruta?.ubicacion_2?.ubicacion].filter(Boolean).join(" → "), row.bl && `BL ${row.bl}`, `Línea ${row.id}`].filter(Boolean).join(" · ")}
+                    </div>
+                    <div className="small font-monospace text-break">{sellos.map(getSerialValue).filter(Boolean).join(", ")}</div>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {programacion && (
         <>
           <div className="mb-3">
             <div className="border rounded bg-light p-3 p-md-4">
               <div className="d-flex justify-content-between align-items-start gap-2 mb-2">
                 <div>
-                  <div className="small text-muted">Contenedor</div>
-                  <div className="fw-bold fs-5 fs-md-4">{programacion.contenedor || ""}</div>
+                  <div className="small text-muted">{esVehiculo ? "Vehículo" : "Contenedor"}</div>
+                  <div className="fw-bold fs-5 fs-md-4">{esVehiculo ? (programacion.vehiculo?.placa || programacion.vehiculo_id || "") : (programacion.contenedor || "")}</div>
                 </div>
                 <span className={`badge ${canContinue ? "bg-success" : "bg-warning text-dark"} mt-1`}>
                   {discrepancyReported ? "Diferencia" : canContinue ? "Verificado" : "Pendiente"}
@@ -522,7 +636,7 @@ export default function ValidarSellosProgramador() {
 
       <Modal show={showVerifyModal} onHide={() => setShowVerifyModal(false)} centered size="lg">
         <Modal.Header closeButton>
-          <Modal.Title>Verificar sellos del contenedor {programacion?.contenedor || ""}</Modal.Title>
+          <Modal.Title>Verificar sellos del {etiqueta} {esVehiculo ? (programacion?.vehiculo?.placa || "") : (programacion?.contenedor || "")}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
           <div className="alert alert-light border py-2 small" role="status">

@@ -7,6 +7,7 @@ import ConsumoRutas from "@containers/programacion/ConsumoRutas";
 import Reportes from "@containers/programacion/Reportes";
 import SaldoCombustible from "@containers/programacion/SaldoCombustible";
 import DashboardSellosProgramador from "@containers/programacion/DashboardSellosProgramador";
+import RecepcionPuerto from "@containers/programacion/RecepcionPuerto";
 //Components
 
 
@@ -22,6 +23,7 @@ export default function Seguridad() {
             {router?.query.item == "ConsumoRutas" && <ConsumoRutas />}
             {router?.query.item == "Reportes" && <Reportes />}
             {router?.query.item == "CargarCombustible" && <SaldoCombustible/>}
+            {router?.query.item == "RecepcionPuerto" && <RecepcionPuerto />}
             {["DashboardProgramador", "ResumenProgramador", "SellosProgramador"].includes(router?.query.item) && <DashboardSellosProgramador />}
         </div>
     );

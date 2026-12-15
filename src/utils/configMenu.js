@@ -37,6 +37,7 @@ const menuCompleto = {
     transporte: [
         ["/Programador", "Programador"],
         ["/SellosProgramador", "Sellos Programador"],
+        ["/RecepcionPuerto", "Recepcion Puerto"],
         ["/CargarCombustible", "Cargar Combustible"],
         ["/ConsumoRutas", "Consumo Ruta Vehiculo"],
         ["/ConsumoKm", "Consumo Km"],
@@ -84,6 +85,7 @@ const pantallasInicio = [
     { label: 'Inspeccionados', path: '/Seguridad/Inspeccionados' },
     { label: 'Programador', path: '/Transporte/Programador' },
     { label: 'Sellos Programador', path: '/Transporte/SellosProgramador' },
+    { label: 'Recepcion Puerto', path: '/Transporte/RecepcionPuerto' },
     { label: 'Cargar Combustible', path: '/Transporte/CargarCombustible' },
     { label: 'Consumo Rutas', path: '/Transporte/ConsumoRutas' },
     { label: 'Reportes Transporte', path: '/Transporte/Reportes' },
@@ -114,6 +116,8 @@ const botones = [
     "evidencias_ver_carpeta_drive",
     "proforma_columnas",
     "proforma_soportes",
+    "recepcion_puerto_configuracion",
+    "contenedores_llenados_configuracion",
 ];
 
 const menuPrincipal = () => {
