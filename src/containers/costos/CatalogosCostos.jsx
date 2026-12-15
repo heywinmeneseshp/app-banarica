@@ -4,6 +4,7 @@ import CatalogoCrud from './CatalogoCrud';
 import { costosGet, formatoNumero } from './costosApi';
 import { listarCombos } from '@services/api/combos';
 import { listarClientes } from '@services/api/clientes';
+import { listarProductos } from '@services/api/productos';
 
 export function ProveedoresTab({ onCambio }) {
   return (
@@ -44,11 +45,14 @@ export function ItemsTab({ onCambio }) {
   const [tiposCosto, setTiposCosto] = useState([]);
   const [combos, setCombos] = useState([]);
   const [clientes, setClientes] = useState([]);
+  const [articulos, setArticulos] = useState([]);
 
   useEffect(() => {
     costosGet('/tipos-costo').then(setTiposCosto).catch(() => setTiposCosto([]));
     listarCombos().then((d) => setCombos(Array.isArray(d) ? d : [])).catch(() => setCombos([]));
     listarClientes().then((d) => setClientes(Array.isArray(d) ? d : [])).catch(() => setClientes([]));
+    // Solo articulos con serial: son los que quedan registrados como usados en cada contenedor.
+    listarProductos().then((d) => setArticulos((Array.isArray(d) ? d : []).filter((a) => Number(a.serial) === 1))).catch(() => setArticulos([]));
   }, []);
   const nombreCombo = (id) => combos.find((c) => Number(c.id) === Number(id))?.nombre || `#${id}`;
   const nombreCliente = (id) => {
@@ -62,7 +66,7 @@ export function ItemsTab({ onCambio }) {
       anchoModal="75vw"
       singular="ítem"
       endpoint="/items-catalog"
-      vacio={{ codigo: '', nombre: '', descripcion: '', unidad: '', precio_ref: '', tipo_costo_default: '', tipos_caja: [], clientes: [] }}
+      vacio={{ codigo: '', nombre: '', descripcion: '', unidad: '', precio_ref: '', tipo_costo_default: '', tipos_caja: [], clientes: [], reparto_articulo: '' }}
       filtrarTexto={(f) => [f.codigo, f.nombre, f.descripcion]}
       columnas={[
         { etiqueta: 'Código', campo: 'codigo' },
@@ -81,10 +85,17 @@ export function ItemsTab({ onCambio }) {
           render: (f) => {
             const tc = f.tipos_caja || [];
             const cl = f.clientes || [];
-            if (!tc.length && !cl.length) return <Badge bg="light" text="secondary" className="border fw-normal">Todos</Badge>;
+            const art = f.reparto_articulo ? (articulos.find((a) => a.consecutivo === f.reparto_articulo)?.name || f.reparto_articulo) : null;
+            const reparto = art && (
+              <Badge bg="warning" className="fw-normal bg-opacity-25 text-dark border border-warning-subtle" title="Se reparte según los seriales usados de este artículo en cada contenedor">
+                Por usos: {art}
+              </Badge>
+            );
+            if (!tc.length && !cl.length) return reparto ? <div className="d-flex flex-wrap gap-1 justify-content-center">{reparto}</div> :  <Badge bg="light" text="secondary" className="border fw-normal">Todos</Badge>;
             // Una etiqueta por cliente (azul) y por tipo de caja (verde), centradas.
             return (
               <div className="d-flex flex-wrap gap-1 justify-content-center text-center mx-auto" style={{ maxWidth: 360 }}>
+                {reparto}
                 {cl.map((id) => (
                   <Badge key={`c${id}`} bg="primary" className="fw-normal bg-opacity-10 text-primary border border-primary-subtle" title="Cliente">
                     {nombreCliente(id)}
@@ -113,6 +124,15 @@ export function ItemsTab({ onCambio }) {
           ancho: 4,
           sinOpcion: '— Sin tipo —',
           opciones: tiposCosto.map((t) => ({ valor: t.codigo, etiqueta: t.nombre })),
+        },
+        {
+          clave: 'reparto_articulo',
+          etiqueta: 'Reparto entre contenedores',
+          tipo: 'select',
+          ancho: 12,
+          sinOpcion: 'Partes iguales por contenedor',
+          opciones: articulos.map((a) => ({ valor: a.consecutivo, etiqueta: `Por seriales usados de: ${a.name}` })),
+          ayuda: 'Para kits y sellos: se suma lo facturado del ítem en el año, se divide por los seriales usados ese año y cada contenedor paga los que usó (llenado + inspección antinarcóticos = 2).',
         },
         {
           clave: 'clientes',
