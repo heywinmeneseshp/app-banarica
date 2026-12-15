@@ -19,6 +19,8 @@ export default function EditarPerfilModal({ open, onClose, user, setAlert, onUse
         nombre: '',
         apellido: '',
         tel: '',
+        cargo: '',
+        cedula: '',
     });
     const [passwordValues, setPasswordValues] = useState(EMPTY_PASSWORD_STATE);
     const [showPasswordForm, setShowPasswordForm] = useState(false);
@@ -30,7 +32,12 @@ export default function EditarPerfilModal({ open, onClose, user, setAlert, onUse
 
     useEffect(() => {
         if (!open) return;
-        obtenerMiFirma().then(setFirma).catch(() => setFirma(null));
+        obtenerMiFirma()
+            .then((d) => {
+                setFirma(d.firma || null);
+                setFormValues((prev) => ({ ...prev, cargo: d.cargo || '', cedula: d.cedula || '' }));
+            })
+            .catch(() => setFirma(null));
     }, [open]);
 
     useEffect(() => {
@@ -44,6 +51,8 @@ export default function EditarPerfilModal({ open, onClose, user, setAlert, onUse
             nombre: user.nombre || '',
             apellido: user.apellido || '',
             tel: user.tel || '',
+            cargo: '',
+            cedula: '',
         });
         setPasswordValues(EMPTY_PASSWORD_STATE);
         setShowPasswordForm(false);
@@ -73,6 +82,8 @@ export default function EditarPerfilModal({ open, onClose, user, setAlert, onUse
                 nombre: formValues.nombre,
                 apellido: formValues.apellido,
                 tel: formValues.tel,
+                cargo: formValues.cargo.trim(),
+                cedula: formValues.cedula.trim(),
             });
 
             const updatedUser = {
@@ -232,6 +243,14 @@ export default function EditarPerfilModal({ open, onClose, user, setAlert, onUse
                                             <label htmlFor="profile-tel" className="form-label small text-muted mb-1">Teléfono</label>
                                             <input id="profile-tel" name="tel" type="text" className="form-control form-control-sm" value={formValues.tel} onChange={handleProfileChange} required />
                                         </div>
+                                        <div className="col-12 col-md-6">
+                                            <label htmlFor="profile-cargo" className="form-label small text-muted mb-1">Cargo</label>
+                                            <input id="profile-cargo" name="cargo" type="text" className="form-control form-control-sm" value={formValues.cargo} onChange={handleProfileChange} />
+                                        </div>
+                                        <div className="col-12 col-md-6">
+                                            <label htmlFor="profile-cedula" className="form-label small text-muted mb-1">Cédula</label>
+                                            <input id="profile-cedula" name="cedula" type="text" className="form-control form-control-sm" value={formValues.cedula} onChange={handleProfileChange} />
+                                        </div>
                                         </div>
                                     </div>
 
@@ -288,7 +307,7 @@ export default function EditarPerfilModal({ open, onClose, user, setAlert, onUse
                             <div className="modal-footer justify-content-between">
                                 <button
                                     type="button"
-                                    className="btn btn-link btn-sm text-secondary text-decoration-none px-0"
+                                    className={`btn btn-sm ${showPasswordForm ? 'btn-outline-secondary' : 'btn-warning'}`}
                                     onClick={() => {
                                         setShowPasswordForm((prev) => !prev);
                                         setPasswordValues(EMPTY_PASSWORD_STATE);

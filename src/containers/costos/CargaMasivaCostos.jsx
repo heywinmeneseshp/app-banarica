@@ -20,6 +20,7 @@ export default function CargaMasivaCostos({
   const [groups, setGroups] = useState(null);
   const [msg, setMsg] = useState({ texto: '', tipo: 'danger' });
   const [loading, setLoading] = useState(false);
+  const [contenedoresBooking, setContenedoresBooking] = useState([]);
   const [unknownConceptos, setUnknownConceptos] = useState([]);
   const [unknownNits, setUnknownNits] = useState([]);
   const [resultado, setResultado] = useState(null);
@@ -29,6 +30,7 @@ export default function CargaMasivaCostos({
     setRows(null);
     setGroups(null);
     setUnknownConceptos([]);
+    setContenedoresBooking([]);
     setUnknownNits([]);
     setResultado(null);
     setMsg({ texto: '', tipo: 'danger' });
@@ -112,6 +114,12 @@ export default function CargaMasivaCostos({
           setUnknownNits(r.data?.unknown || []);
         }
       }
+      // Contenedores que en realidad son bookings (el costo quedaria "Sin asignar").
+      if (mapped.some((r) => r.id_contenedor)) {
+        const contenedores = [...new Set(mapped.map((r) => String(r.id_contenedor || '').trim()).filter(Boolean))];
+        const r = await costosEnviar('POST', '/contenedores-son-booking', { contenedores });
+        setContenedoresBooking(r.data?.sonBooking || []);
+      }
       if (validateConceptos) {
         const names = [...new Set(mapped.map((r) => r.concepto?.trim()).filter(Boolean))];
         if (names.length > 0) {
@@ -177,7 +185,7 @@ export default function CargaMasivaCostos({
 
   const requiredKeys = columns.filter((c) => c.required).map((c) => c.key);
   const visColumns = groupValidation ? columns.filter((c) => c.key !== groupValidation.totalCol) : columns;
-  const bloqueado = unknownConceptos.length > 0 || unknownNits.length > 0;
+  const bloqueado = unknownConceptos.length > 0 || unknownNits.length > 0 || contenedoresBooking.length > 0;
   const hayAdvertencias = groups?.some((g) => (!g.match && g.declaredTotal !== null) || g.hasPending);
 
   return (
@@ -257,7 +265,9 @@ export default function CargaMasivaCostos({
                   {loading
                     ? 'Importando...'
                     : bloqueado
-                      ? `No se puede importar (${unknownConceptos.length + unknownNits.length} no existen)`
+                      ? (contenedoresBooking.length && !unknownConceptos.length && !unknownNits.length
+                        ? `No se puede importar (${contenedoresBooking.length} booking(s) en la columna de contenedor)`
+                        : `No se puede importar (${unknownConceptos.length + unknownNits.length + contenedoresBooking.length} con error)`)
                       : `Importar ${groups ? `${groups.length} factura(s)` : `${rows.length} fila(s)`}${hayAdvertencias ? ' (con advertencias)' : ''}`}
                 </Button>
                 <Button variant="outline-secondary" size="sm" type="button" onClick={limpiar}>Cancelar</Button>
@@ -278,6 +288,13 @@ export default function CargaMasivaCostos({
             </Alert>
           )}
 
+          {contenedoresBooking.length > 0 && (
+            <Alert variant="danger" className="py-2">
+              <strong>En la columna de contenedor hay valores que son bookings, no contenedores.</strong> No se puede importar así, porque su costo quedaría «Sin asignar».
+              Muévalos a la columna de booking (y deje el contenedor vacío) y vuelva a cargar el archivo:
+              <ul className="mb-0">{contenedoresBooking.map((n) => <li key={n}>{n}</li>)}</ul>
+            </Alert>
+          )}
           {unknownNits.length > 0 && (
             <Alert variant="danger" className="py-2">
               <strong>Estos NIT no existen en Proveedores; creelos primero y vuelva a importar:</strong>

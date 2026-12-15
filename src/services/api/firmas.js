@@ -10,7 +10,8 @@ const auth = () => {
 const base = () => endPoints.usuarios.list;
 
 // Firma (imagen en data URL) del usuario que tiene la sesion abierta.
-export const obtenerMiFirma = async () => (await axios.get(`${base()}/firma/mia`, auth())).data?.firma || null;
+// Devuelve { firma, cargo, cedula }.
+export const obtenerMiFirma = async () => (await axios.get(`${base()}/firma/mia`, auth())).data || {};
 export const guardarMiFirma = async (firma) => (await axios.put(`${base()}/firma/mia`, { firma }, auth())).data;
 // Usuarios con firma cargada (para elegir el firmante de un formato).
 export const listarUsuariosConFirma = async () => (await axios.get(`${base()}/firma/usuarios`, auth())).data || [];

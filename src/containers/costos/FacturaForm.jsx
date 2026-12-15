@@ -730,6 +730,17 @@ function FacturaForm({ initial, proveedores, tiposDocs = [], tiposCosto = [], on
       setSaving(false);
       return;
     }
+    // Contenedores que en realidad son bookings: el costo quedaria "Sin asignar". Se avisa y no se guarda.
+    const contenedores = items.map((it) => (it.id_contenedor || '').trim()).filter((c) => c && c !== 'N/A');
+    if (contenedores.length) {
+      const rc = await costosEnviar('POST', '/contenedores-son-booking', { contenedores });
+      const sonBooking = rc.data?.sonBooking || [];
+      if (sonBooking.length) {
+        setErrorAsoc(`En «Contenedor» se escribió un booking: ${sonBooking.join(', ')}. Marque «No aplica» en contenedor y escríbalo en «Booking»; si no, el costo quedará sin asignar.`);
+        setSaving(false);
+        return;
+      }
+    }
     // Bookings que no tienen ningun contenedor: se le pregunta al usuario, todos en un solo modal.
     const bookings = items.map((it) => (it.booking || '').trim()).filter((b) => b && b !== 'N/A');
     if (bookings.length) {

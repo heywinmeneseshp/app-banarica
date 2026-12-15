@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Badge, Button } from 'react-bootstrap';
 import CatalogoCrud from './CatalogoCrud';
 import { costosGet, formatoNumero } from './costosApi';
+import { listarCombos } from '@services/api/combos';
+import { listarClientes } from '@services/api/clientes';
 
 export function ProveedoresTab({ onCambio }) {
   return (
@@ -40,17 +42,27 @@ export function ProveedoresTab({ onCambio }) {
 
 export function ItemsTab({ onCambio }) {
   const [tiposCosto, setTiposCosto] = useState([]);
+  const [combos, setCombos] = useState([]);
+  const [clientes, setClientes] = useState([]);
 
   useEffect(() => {
     costosGet('/tipos-costo').then(setTiposCosto).catch(() => setTiposCosto([]));
+    listarCombos().then((d) => setCombos(Array.isArray(d) ? d : [])).catch(() => setCombos([]));
+    listarClientes().then((d) => setClientes(Array.isArray(d) ? d : [])).catch(() => setClientes([]));
   }, []);
+  const nombreCombo = (id) => combos.find((c) => Number(c.id) === Number(id))?.nombre || `#${id}`;
+  const nombreCliente = (id) => {
+    const c = clientes.find((x) => Number(x.id) === Number(id));
+    return c ? (c.cod || c.razon_social) : `#${id}`;
+  };
 
   return (
     <CatalogoCrud
       titulo="Maestro de ítems"
+      anchoModal="75vw"
       singular="ítem"
       endpoint="/items-catalog"
-      vacio={{ codigo: '', nombre: '', descripcion: '', unidad: '', precio_ref: '', tipo_costo_default: '' }}
+      vacio={{ codigo: '', nombre: '', descripcion: '', unidad: '', precio_ref: '', tipo_costo_default: '', tipos_caja: [], clientes: [] }}
       filtrarTexto={(f) => [f.codigo, f.nombre, f.descripcion]}
       columnas={[
         { etiqueta: 'Código', campo: 'codigo' },
@@ -64,13 +76,36 @@ export function ItemsTab({ onCambio }) {
             ? <Badge bg="secondary">{f.tipo_costo_default}</Badge>
             : <Badge bg="warning" text="dark">Sin tipo</Badge>),
         },
+        {
+          etiqueta: 'Aplica a',
+          render: (f) => {
+            const tc = f.tipos_caja || [];
+            const cl = f.clientes || [];
+            if (!tc.length && !cl.length) return <Badge bg="light" text="secondary" className="border fw-normal">Todos</Badge>;
+            // Una etiqueta por cliente (azul) y por tipo de caja (verde), centradas.
+            return (
+              <div className="d-flex flex-wrap gap-1 justify-content-center text-center mx-auto" style={{ maxWidth: 360 }}>
+                {cl.map((id) => (
+                  <Badge key={`c${id}`} bg="primary" className="fw-normal bg-opacity-10 text-primary border border-primary-subtle" title="Cliente">
+                    {nombreCliente(id)}
+                  </Badge>
+                ))}
+                {tc.map((id) => (
+                  <Badge key={`t${id}`} bg="success" className="fw-normal bg-opacity-10 text-success border border-success-subtle" title="Tipo de caja">
+                    {nombreCombo(id)}
+                  </Badge>
+                ))}
+              </div>
+            );
+          },
+        },
       ]}
       campos={[
-        { clave: 'codigo', etiqueta: 'Código', placeholder: 'MOV-01' },
-        { clave: 'nombre', etiqueta: 'Nombre', requerido: true },
-        { clave: 'descripcion', etiqueta: 'Descripción', ancho: 12, placeholder: 'Opcional' },
-        { clave: 'unidad', etiqueta: 'Unidad', ancho: 4, placeholder: 'Und' },
-        { clave: 'precio_ref', etiqueta: 'Precio de referencia', tipo: 'number', ancho: 4 },
+        { clave: 'codigo', etiqueta: 'Código', ancho: 2, placeholder: 'MOV-01' },
+        { clave: 'nombre', etiqueta: 'Nombre', ancho: 6, requerido: true },
+        { clave: 'unidad', etiqueta: 'Unidad', ancho: 2, placeholder: 'Und' },
+        { clave: 'precio_ref', etiqueta: 'Precio de referencia', tipo: 'number', ancho: 2 },
+        { clave: 'descripcion', etiqueta: 'Descripción', ancho: 8, placeholder: 'Opcional' },
         {
           clave: 'tipo_costo_default',
           etiqueta: 'Tipo de costo',
@@ -78,6 +113,25 @@ export function ItemsTab({ onCambio }) {
           ancho: 4,
           sinOpcion: '— Sin tipo —',
           opciones: tiposCosto.map((t) => ({ valor: t.codigo, etiqueta: t.nombre })),
+        },
+        {
+          clave: 'clientes',
+          etiqueta: 'Clientes a los que aplica',
+          tipo: 'multi',
+          ancho: 4,
+          alto: 190,
+          opciones: clientes.map((c) => ({ valor: Number(c.id), etiqueta: c.razon_social || c.cod })),
+          ayuda: 'Sin marcar = todos los clientes.',
+        },
+        {
+          clave: 'tipos_caja',
+          etiqueta: 'Tipos de caja a los que aplica',
+          tipo: 'multi',
+          ancho: 8,
+          alto: 190,
+          columnas: 2,
+          opciones: combos.map((c) => ({ valor: Number(c.id), etiqueta: c.nombre })),
+          ayuda: 'Sin marcar = todos. Solo se reparte entre los contenedores y cajas de estos tipos.',
         },
       ]}
       filtrosExtra={[{

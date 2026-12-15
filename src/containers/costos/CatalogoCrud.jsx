@@ -14,7 +14,8 @@ const BOTON_CUADRADO = { display: 'flex', justifyContent: 'center', alignItems: 
 // CRUD de un catalogo de Costos logisticos con el mismo aspecto que las tablas de Maestros:
 // buscador, boton Nuevo, tabla con editar/eliminar, paginacion y formulario en ventana.
 //  columnas: [{ etiqueta, campo, render?(fila) }]
-//  campos:   [{ clave, etiqueta, tipo: 'text'|'number'|'select'|'color', requerido, soloAlCrear, opciones, ayuda }]
+//  campos:   [{ clave, etiqueta, tipo: 'text'|'number'|'select'|'color'|'multi', requerido, soloAlCrear, opciones, ayuda }]
+//            'multi': lista de casillas; el valor es un arreglo con los `valor` marcados.
 //  eliminar(fila) => { ruta, cuerpo? }   (el metodo siempre es DELETE)
 //  filtrosExtra: [{ clave, etiqueta, opciones: [{ valor, etiqueta }], aplicar(fila, valor) }]
 export default function CatalogoCrud({
@@ -187,7 +188,17 @@ export default function CatalogoCrud({
       </div>
       <Paginacion setPagination={setPagina} pagination={pagina} total={visibles.length} limit={limite} />
 
-      <Modal show={Boolean(editando)} onHide={() => setEditando(null)} centered size={anchoModal}>
+      {/* anchoModal: 'sm' | 'lg' | 'xl', o un ancho CSS (p. ej. '75vw') */}
+      {anchoModal && !['sm', 'lg', 'xl'].includes(anchoModal) && (
+        <style>{`.catalogo-modal-ancho{max-width:${anchoModal};width:${anchoModal}}`}</style>
+      )}
+      <Modal
+        show={Boolean(editando)}
+        onHide={() => setEditando(null)}
+        centered
+        size={['sm', 'lg', 'xl'].includes(anchoModal) ? anchoModal : undefined}
+        dialogClassName={anchoModal && !['sm', 'lg', 'xl'].includes(anchoModal) ? 'catalogo-modal-ancho' : undefined}
+      >
         {editando && (
           <Form onSubmit={guardar}>
             <Modal.Header closeButton>
@@ -195,12 +206,35 @@ export default function CatalogoCrud({
             </Modal.Header>
             <Modal.Body>
               {error && <Alert variant="danger" className="py-2 small">{error}</Alert>}
-              <Row className="g-3">
+              <Row className="g-2">
                 {campos.map((c) => (
                   <Col xs={12} md={c.ancho || 6} key={c.clave}>
                     <Form.Group>
-                      <Form.Label className="small mb-1">{c.etiqueta}{c.requerido && <span className="text-danger"> *</span>}</Form.Label>
-                      {c.tipo === 'select' ? (
+                      <Form.Label className="small text-muted mb-0">{c.etiqueta}{c.requerido && <span className="text-danger"> *</span>}</Form.Label>
+                      {c.tipo === 'multi' ? (
+                        <div className="border rounded px-2 py-1" style={{ maxHeight: c.alto || 150, overflowY: 'auto', columnCount: c.columnas || 1, columnGap: '1rem' }}>
+                          {(c.opciones || []).length === 0 && <div className="small text-muted">Sin opciones</div>}
+                          {(c.opciones || []).map((o) => {
+                            const actual = Array.isArray(editando[c.clave]) ? editando[c.clave] : [];
+                            const marcado = actual.some((v) => String(v) === String(o.valor));
+                            return (
+                              <Form.Check
+                                key={o.valor}
+                                id={`${c.clave}-${o.valor}`}
+                                className="small mb-0"
+                                style={{ breakInside: 'avoid' }}
+                                label={o.etiqueta}
+                                checked={marcado}
+                                onChange={(e) => setEditando((p) => {
+                                  const prev = Array.isArray(p[c.clave]) ? p[c.clave] : [];
+                                  const sin = prev.filter((v) => String(v) !== String(o.valor));
+                                  return { ...p, [c.clave]: e.target.checked ? [...sin, o.valor] : sin };
+                                })}
+                              />
+                            );
+                          })}
+                        </div>
+                      ) : c.tipo === 'select' ? (
                         <Form.Select size="sm" required={c.requerido} value={editando[c.clave] ?? ''} onChange={(e) => setEditando((p) => ({ ...p, [c.clave]: e.target.value }))}>
                           {c.sinOpcion && <option value="">{c.sinOpcion}</option>}
                           {(c.opciones || []).map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)}
@@ -231,7 +265,7 @@ export default function CatalogoCrud({
                           onChange={(e) => setEditando((p) => ({ ...p, [c.clave]: e.target.value }))}
                         />
                       )}
-                      {c.ayuda && <Form.Text className="text-muted">{c.ayuda}</Form.Text>}
+                      {c.ayuda && <Form.Text className="text-muted" style={{ fontSize: '.75rem' }}>{c.ayuda}</Form.Text>}
                     </Form.Group>
                   </Col>
                 ))}

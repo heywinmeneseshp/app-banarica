@@ -9,7 +9,6 @@ const EMPRESA = { nombre: "C.I. Bana Rica S.A", nit: "NIT 900261404-6" };
 const FIJOS = {
     agenteAduanal: "Banaduana S.A.S",
     condiciones: "30 DÍAS",
-    firmante: "JENNIFER TAITE ESCORCIA",
     fax: "000",
 };
 
@@ -128,7 +127,7 @@ export function crearProformaPdf(fila) {
     const w4 = ANCHO / 4;
     const filasEmbarque = [
         [["PESO NETO (KG)", entero(fila.neto)], ["PESO BRUTO (KG)", entero(fila.bruto)], ["MOTONAVE", fila.motonave], ["SEMANA", String(fila.semana || "")]],
-        [["BOOKING", fila.booking], ["VIAJE", fila.viaje], ["LUGAR", fila.lugar || ""], ["CONTENEDORES", String(fila.contenedores ?? "")], ["CONDICIONES DE PAGO", `FOB ${FIJOS.condiciones}`]],
+        [["BOOKING", fila.booking], ["VIAJE", fila.viaje], ["CONTENEDORES", String(fila.contenedores ?? "")], ["CONDICIONES DE PAGO", `FOB ${FIJOS.condiciones}`]],
     ];
     filasEmbarque.forEach((grupo) => {
         const w = grupo.length === 4 ? w4 : ANCHO / grupo.length;
@@ -156,27 +155,37 @@ export function crearProformaPdf(fila) {
     celda(doc, X, y, anchos[0] + anchos[1] + anchos[2] + anchos[3], 8, "TOTAL FRUTA EN US $", { bold: true, align: "right", fill: GRIS_FONDO });
     celda(doc, xs[4], y, anchos[4], 8, dinero(total), { bold: true, align: "right", fill: GRIS_FONDO });
 
-    // ── Firma ── (firmante configurado en la Proforma: nombre e imagen de su firma)
-    y += 38;
+    // ── Firma ── mismo diseño de la carta antinarcoticos: "Atentamente,", espacio para la firma
+    // (imagen del firmante si la cargo), linea, y debajo nombre, cargo y cedula.
+    y += 16;
     const firmante = fila.firmante || {};
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9.5);
+    doc.text("Atentamente,", X, y);
+    y += 22;
     if (firmante.firma) {
         try {
             const props = doc.getImageProperties(firmante.firma);
-            const alto = Math.min(22, (60 * props.height) / props.width);
+            const alto = Math.min(18, (60 * props.height) / props.width);
             const ancho = (alto * props.width) / props.height;
-            doc.addImage(firmante.firma, props.fileType || "PNG", X + 35 - ancho / 2, y - alto - 1, ancho, alto);
+            doc.addImage(firmante.firma, props.fileType || "PNG", X + 2, y - alto - 1, ancho, alto);
         } catch {
-            // imagen invalida: se deja solo la linea
+            // imagen invalida: queda el espacio en blanco
         }
     }
     doc.setDrawColor(33, 37, 41);
     doc.setLineWidth(0.3);
     doc.line(X, y, X + 70, y);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9.5);
-    doc.text(String(firmante.nombre || FIJOS.firmante).toUpperCase(), X, y + 5);
+    const lineas = [
+        [String(firmante.nombre || "").trim().toUpperCase(), true],
+        [firmante.cargo, false],
+        [firmante.cedula ? `C.C. ${firmante.cedula}` : "", false],
+    ].filter(([txt]) => txt);
+    lineas.forEach(([txt, negrita], k) => {
+        doc.setFont("helvetica", negrita ? "bold" : "normal");
+        doc.text(String(txt), X, y + 5 + k * 4.6);
+    });
     doc.setFont("helvetica", "normal");
-    doc.text(EMPRESA.nombre, X, y + 10);
 
     // ── Pie ──
     doc.setDrawColor(...VERDE);

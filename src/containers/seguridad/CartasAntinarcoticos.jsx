@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { pdf } from '@react-pdf/renderer';
 import JSZip from 'jszip';
-import { Badge, Button, Card, Col, Form, Modal, Row, Table } from 'react-bootstrap';
-import { FaCog, FaExternalLinkAlt, FaPaperPlane, FaSearch } from 'react-icons/fa';
+import { Badge, Button, Col, Form, Modal, Row } from 'react-bootstrap';
+import { FaCog, FaFileAlt, FaPaperPlane, FaSearch } from 'react-icons/fa';
+import { FiDownload } from 'react-icons/fi';
+import { IoEyeSharp } from 'react-icons/io5';
 
 import CartaAntinarcoticosPDF from '@components/documentos/CartaAntinarcoticosPDF';
+import CartaAntinarcoticosForm from '@components/documentos/CartaAntinarcoticosForm';
 import { actualizarModulo, encontrarModulo } from '@services/api/configuracion';
 import { paginarEmbarques } from '@services/api/embarques';
 import { paginarListado } from '@services/api/listado';
@@ -178,6 +181,7 @@ export default function CartasAntinarcoticos() {
   const [groups, setGroups] = useState([]);
   const [selectedGroups, setSelectedGroups] = useState({});
   const [templateConfig, setTemplateConfig] = useState(normalizeCartaConfig());
+  const [openPlantilla, setOpenPlantilla] = useState(false);
   const [envioConfig, setEnvioConfig] = useState({ destinatarios: '', selloProducto: '' });
   const [securityProducts, setSecurityProducts] = useState([]);
   const [draftDestinatarios, setDraftDestinatarios] = useState('');
@@ -347,6 +351,57 @@ export default function CartasAntinarcoticos() {
     }
   };
 
+  // Genera el PDF de la carta de un embarque (el mismo que se envia por correo).
+  const generarCartaPdf = async (group) => {
+    const cartaBase = buildCartaAntinarcoticosData({ config: templateConfig, embarque: group.embarque, listados: group.listados });
+    const carta = { ...cartaBase, urlLogo: await resolveLogoForPdf(cartaBase?.urlLogo) };
+    const blob = await pdf(<CartaAntinarcoticosPDF carta={carta} />).toBlob();
+    return { blob, carta };
+  };
+
+  // Ver: abre el PDF en una pestana nueva. La pestana se abre antes de generar para que el
+  // navegador no la bloquee como ventana emergente.
+  const verCarta = async (group) => {
+    const ventana = window.open('', '_blank');
+    try {
+      const { blob } = await generarCartaPdf(group);
+      const url = URL.createObjectURL(blob);
+      if (ventana) ventana.location.href = url;
+      else window.open(url, '_blank');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+      if (ventana) ventana.close();
+      console.error('Error generando la carta:', error);
+      window.alert('No fue posible generar la carta.');
+    }
+  };
+
+  const descargarCarta = async (group) => {
+    try {
+      const { blob, carta } = await generarCartaPdf(group);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${buildCartaZipBaseName({ semana: selectedWeek, embarque: carta.embarque })}.pdf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+      console.error('Error generando la carta:', error);
+      window.alert('No fue posible generar la carta.');
+    }
+  };
+
+  // Al cerrar el modal de plantilla se recarga la configuracion para usar los cambios guardados.
+  const cerrarPlantilla = async () => {
+    setOpenPlantilla(false);
+    try {
+      const cartaRes = await encontrarModulo(CARTA_MODULE);
+      setTemplateConfig(normalizeCartaConfig(cartaRes?.[0]?.detalles));
+    } catch {
+      // se conserva la configuracion anterior
+    }
+  };
+
   const handleSend = async () => {
     if (!selectedWeek) {
       window.alert('Selecciona una semana antes de enviar.');
@@ -474,123 +529,95 @@ export default function CartasAntinarcoticos() {
   return (
     <>
       <div className="container-fluid px-0">
-        <div className="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-3">
-          <div>
-            <h2 className="mb-1">Cartas antinarcóticos</h2>
-            <div className="text-muted">
-              Selecciona una semana y envía un correo por embarque con la carta y el listado de contenedores.
-            </div>
+        <div className="mb-2">
+          <h5 className="mb-0">Cartas antinarcóticos</h5>
+          <div className="small text-muted">
+            Selecciona una semana y envía un correo por embarque con la carta y el listado de contenedores.
           </div>
-          <div className="d-flex flex-wrap gap-2">
+        </div>
+
+        {/* Barra de acciones compacta: semana + buscar, formato + enviar, y a la derecha la configuracion */}
+        <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
+          <Form.Control
+            size="sm"
+            type="text"
+            list="cartas-antinarcoticos-semanas"
+            value={weekInput}
+            onChange={(event) => setWeekInput(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter') handleSearchWeek(); }}
+            placeholder="Semana (Sxx-yyyy)"
+            aria-label="Semana"
+            style={{ width: '11rem' }}
+          />
+          <datalist id="cartas-antinarcoticos-semanas">
+            {weeks.map((week) => (
+              <option key={week.id || week.consecutivo} value={week.consecutivo}>
+                {week.consecutivo}
+              </option>
+            ))}
+          </datalist>
+          <Button size="sm" variant="outline-primary" style={{ width: '6.5rem' }} onClick={handleSearchWeek} disabled={loading}>
+            <FaSearch className="me-1" />Buscar
+          </Button>
+
+          <div className="vr mx-1" />
+
+          <Form.Select
+            size="sm"
+            value={sendMode}
+            onChange={(event) => setSendMode(event.target.value)}
+            aria-label="Formato de envío"
+            title="Formato de envío"
+            style={{ width: '11rem' }}
+          >
+            <option value="zip">Envío en ZIP</option>
+            <option value="attachments">Adjuntos separados</option>
+          </Form.Select>
+          <Button
+            size="sm"
+            onClick={handleSend}
+            disabled={sending || loading || selectedShipmentGroups.length === 0}
+          >
+            <FaPaperPlane className="me-1" />
+            {sending ? 'Enviando...' : `Enviar seleccionados${selectedShipmentGroups.length ? ` (${selectedShipmentGroups.length})` : ''}`}
+          </Button>
+
+          <div className="ms-auto d-flex gap-2">
             {isSuperAdmin && (
               <Button variant="outline-secondary" size="sm" onClick={() => setOpenConfig(true)}>
-                <FaCog className="me-2" />
-                Destinatarios
+                <FaCog className="me-1" />Destinatarios
               </Button>
             )}
-            <Button
-              as="a"
-              href="/cartas/redaccion"
-              target="_blank"
-              rel="noreferrer"
-              variant="outline-primary"
-              size="sm"
-            >
-              <FaExternalLinkAlt className="me-2" />
-              Configurar plantilla
+            <Button variant="outline-secondary" size="sm" onClick={() => setOpenPlantilla(true)}>
+              <FaFileAlt className="me-1" />Plantilla
             </Button>
           </div>
         </div>
 
-        <Card className="border-0 shadow-sm mb-4">
-          <Card.Body>
-            <Row className="g-3 align-items-end">
-              <Col xs={12} md={4} lg={3}>
-                <Form.Group>
-                  <Form.Label className="fw-semibold">Semana</Form.Label>
-                  <Form.Control
-                    type="text"
-                    list="cartas-antinarcoticos-semanas"
-                    value={weekInput}
-                    onChange={(event) => setWeekInput(event.target.value)}
-                    placeholder="Busca o selecciona una semana"
-                  />
-                  <datalist id="cartas-antinarcoticos-semanas">
-                    {weeks.map((week) => (
-                      <option key={week.id || week.consecutivo} value={week.consecutivo}>
-                        {week.consecutivo}
-                      </option>
-                    ))}
-                  </datalist>
-                </Form.Group>
-              </Col>
+        <div className="small text-muted mb-2 d-flex flex-wrap align-items-center gap-1">
+          <span className="me-1">Destinatarios:</span>
+          {recipients.length > 0 ? (
+            recipients.map((email) => (
+              <Badge bg="light" text="dark" key={email} className="fw-normal border">{email}</Badge>
+            ))
+          ) : (
+            <span>No hay destinatarios configurados.</span>
+          )}
+          <span className="ms-3">Sello: <span className="fw-semibold text-dark">{selectedSelloProductName || 'Último serial disponible'}</span></span>
+        </div>
 
-              <Col xs={12} md={8} lg={6}>
-                <div className="small text-muted mb-1">Destinatarios configurados</div>
-                <div className="d-flex flex-wrap gap-2">
-                  {recipients.length > 0 ? (
-                    recipients.map((email) => (
-                      <Badge bg="secondary" key={email} className="fw-normal">
-                        {email}
-                      </Badge>
-                    ))
-                  ) : (
-                    <span className="text-muted">No hay destinatarios configurados.</span>
-                  )}
-                </div>
-                <div className="small text-muted mt-2">
-                  Sello configurado:{' '}
-                  <span className="fw-semibold text-dark">
-                    {selectedSelloProductName || 'Ultimo serial disponible'}
-                  </span>
-                </div>
-              </Col>
-
-              <Col xs={12} md={6} lg={2}>
-                <Form.Group>
-                  <Form.Label className="fw-semibold">Formato de envío</Form.Label>
-                  <Form.Select value={sendMode} onChange={(event) => setSendMode(event.target.value)}>
-                    <option value="zip">ZIP</option>
-                    <option value="attachments">Adjuntos separados</option>
-                  </Form.Select>
-                </Form.Group>
-              </Col>
-
-              <Col xs={12} md={6} lg={1} className="d-grid">
-                <Button
-                  variant="outline-primary"
-                  onClick={handleSearchWeek}
-                  disabled={loading}
-                >
-                  <FaSearch className="me-2" />
-                  Buscar
-                </Button>
-              </Col>
-
-              <Col xs={12} md={6} lg={2} className="d-grid">
-                <Button
-                  onClick={handleSend}
-                  disabled={sending || loading || selectedShipmentGroups.length === 0}
-                >
-                  <FaPaperPlane className="me-2" />
-                  {sending ? 'Enviando...' : 'Enviar seleccionados'}
-                </Button>
-              </Col>
-            </Row>
-          </Card.Body>
-        </Card>
-
-        <Card className="border-0 shadow-sm">
-          <Card.Body>
-            <div className="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-2 mb-3">
-              <div className="fw-semibold">Embarques encontrados</div>
-              <div className="d-flex align-items-center gap-3">
-                <span className="text-muted small">
+        <div>
+          <div>
+            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+              <div className="small fw-semibold">Embarques encontrados</div>
+              <div className="d-flex align-items-center gap-3 small">
+                <span className="text-muted">
                   {groups.length} embarques | {selectedShipmentGroups.length} seleccionados
                 </span>
                 <Form.Check
                   type="checkbox"
                   id="select-all-cartas"
+                  className="mb-0"
                   label="Seleccionar todos"
                   checked={groups.length > 0 && selectedShipmentGroups.length === groups.length}
                   onChange={(event) => handleToggleAll(event.target.checked)}
@@ -598,30 +625,32 @@ export default function CartasAntinarcoticos() {
               </div>
             </div>
 
+            <style>{'.proforma-accion{background:none;border:0;padding:0;line-height:1;color:#9aa0a6;cursor:pointer}.proforma-accion:hover{color:#343a40}'}</style>
             <div className="table-responsive">
-              <Table bordered hover responsive className="align-middle text-center mb-0">
-                <thead className="table-light">
+              <table className="table table-striped table-bordered table-sm text-center align-middle mb-0">
+                <thead className="align-middle">
                   <tr>
-                    <th>Sel</th>
-                    <th>Semana</th>
-                    <th>Anuncio</th>
-                    <th>Booking</th>
-                    <th>Buque</th>
-                    <th>Destino</th>
-                    <th>Contenedores</th>
-                    <th>Cajas</th>
+                    <th className="text-custom-small text-center align-middle">Sel</th>
+                    <th className="text-custom-small text-center align-middle">Semana</th>
+                    <th className="text-custom-small text-center align-middle">Anuncio</th>
+                    <th className="text-custom-small text-center align-middle">Booking</th>
+                    <th className="text-custom-small text-center align-middle">Buque</th>
+                    <th className="text-custom-small text-center align-middle">Destino</th>
+                    <th className="text-custom-small text-center align-middle">Contenedores</th>
+                    <th className="text-custom-small text-center align-middle">Cajas</th>
+                    <th className="text-custom-small text-center align-middle">PDF</th>
                   </tr>
                 </thead>
                 <tbody>
                   {loading && (
                     <tr>
-                      <td colSpan={8} className="py-4 text-muted">Cargando embarques...</td>
+                      <td colSpan={9} className="text-custom-small py-4 text-muted">Cargando embarques...</td>
                     </tr>
                   )}
 
                   {!loading && groups.length === 0 && (
                     <tr>
-                      <td colSpan={8} className="py-4 text-muted">
+                      <td colSpan={9} className="text-custom-small py-4 text-muted">
                         {selectedWeek
                           ? 'No se encontraron embarques con listado para esa semana.'
                           : 'Busca una semana para cargar la información.'}
@@ -631,8 +660,9 @@ export default function CartasAntinarcoticos() {
 
                   {!loading && groups.map((group) => (
                     <tr key={group.key}>
-                      <td>
+                      <td className="text-custom-small text-center align-middle text-nowrap">
                         <Form.Check
+                          className="d-flex justify-content-center m-0"
                           type="checkbox"
                           checked={Boolean(selectedGroups[group.key])}
                           onChange={(event) => {
@@ -641,20 +671,30 @@ export default function CartasAntinarcoticos() {
                           }}
                         />
                       </td>
-                      <td>{selectedWeek}</td>
-                      <td>{group.embarque?.anuncio || group.embarque?.sae || 'N/A'}</td>
-                      <td>{group.embarque?.booking || group.embarque?.bl || 'N/A'}</td>
-                      <td>{group.embarque?.Buque?.buque || 'No registrado'}</td>
-                      <td>{group.embarque?.Destino?.destino || group.embarque?.Destino?.cod || 'No registrado'}</td>
-                      <td>{group.uniqueContainers.length}</td>
-                      <td>{group.totalBoxes}</td>
+                      <td className="text-custom-small text-center align-middle text-nowrap">{selectedWeek}</td>
+                      <td className="text-custom-small text-center align-middle text-nowrap">{group.embarque?.anuncio || group.embarque?.sae || 'N/A'}</td>
+                      <td className="text-custom-small text-center align-middle text-nowrap">{group.embarque?.booking || group.embarque?.bl || 'N/A'}</td>
+                      <td className="text-custom-small text-center align-middle text-nowrap">{group.embarque?.Buque?.buque || 'No registrado'}</td>
+                      <td className="text-custom-small text-center align-middle text-nowrap">{group.embarque?.Destino?.destino || group.embarque?.Destino?.cod || 'No registrado'}</td>
+                      <td className="text-custom-small text-center align-middle text-nowrap">{group.uniqueContainers.length}</td>
+                      <td className="text-custom-small text-center align-middle text-nowrap">{group.totalBoxes}</td>
+                      <td className="text-custom-small">
+                        <div className="d-flex justify-content-center gap-3">
+                          <button type="button" className="proforma-accion" title="Ver carta" onClick={() => verCarta(group)}>
+                            <IoEyeSharp size={16} />
+                          </button>
+                          <button type="button" className="proforma-accion" title="Descargar carta" onClick={() => descargarCarta(group)}>
+                            <FiDownload size={15} />
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
-              </Table>
+              </table>
             </div>
-          </Card.Body>
-        </Card>
+          </div>
+        </div>
       </div>
 
       <Modal show={openConfig} onHide={() => setOpenConfig(false)} centered>
@@ -702,6 +742,15 @@ export default function CartasAntinarcoticos() {
           </Button>
           <Button onClick={handleSaveDestinatarios}>Guardar</Button>
         </Modal.Footer>
+      </Modal>
+      <Modal show={openPlantilla} onHide={cerrarPlantilla} size="xl" dialogClassName="modal-plantilla-carta" scrollable>
+        <style>{".modal-plantilla-carta{max-width:min(1400px,95vw)}"}</style>
+        <Modal.Header closeButton className="py-2">
+          <Modal.Title className="h6 mb-0">Plantilla de la carta antinarcóticos</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {openPlantilla && <CartaAntinarcoticosForm />}
+        </Modal.Body>
       </Modal>
     </>
   );

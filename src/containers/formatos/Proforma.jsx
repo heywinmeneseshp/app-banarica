@@ -37,6 +37,12 @@ const COLUMNAS = [
 ];
 const SUMABLES = ['fob', 'cajas', 'neto', 'bruto', 'contenedores'];
 
+// Texto de un usuario en las sugerencias de firmante: "Nombre Apellido (usuario)".
+const etiquetaUsuario = (u) => {
+  const nombre = u.nombre && u.apellido !== undefined ? [u.nombre, u.apellido].filter(Boolean).join(' ') : (u.nombre || '');
+  return nombre ? `${nombre} (${u.username})` : u.username;
+};
+
 export default function Proforma() {
   // Semanas por consecutivo (Sxx-yyyy), de la mas reciente a la mas antigua; por defecto la de hoy.
   const [semanas, setSemanas] = useState([]);
@@ -60,6 +66,7 @@ export default function Proforma() {
   const [firmante, setFirmante] = useState(null);
   const [usuariosFirma, setUsuariosFirma] = useState([]);
   const [seleccionFirmante, setSeleccionFirmante] = useState('');
+  const [textoFirmante, setTextoFirmante] = useState('');
   const [guardandoConfig, setGuardandoConfig] = useState(false);
   const [errorConfig, setErrorConfig] = useState('');
 
@@ -105,12 +112,17 @@ export default function Proforma() {
   const abrirConfig = () => {
     setSeleccionPuerto(procesosPuerto);
     setSeleccionFirmante(firmante?.username || '');
+    setTextoFirmante(firmante ? etiquetaUsuario(firmante) : '');
     setErrorConfig('');
     setModalConfig(true);
     listarUsuariosConFirma().then(setUsuariosFirma).catch(() => setUsuariosFirma([]));
   };
 
   const guardarConfig = async () => {
+    if (textoFirmante.trim() && !seleccionFirmante) {
+      setErrorConfig('El firmante escrito no corresponde a ningún usuario. Elíjalo de las sugerencias o deje el campo vacío.');
+      return;
+    }
     setGuardandoConfig(true);
     setErrorConfig('');
     try {
@@ -206,14 +218,14 @@ export default function Proforma() {
             <FaExclamationTriangle className="me-1" />{sinPrecio.length} sin precio FOB
           </Button>
         )}
-        <Button size="sm" variant="link" className="border-0 text-secondary px-1 shadow-none" onClick={abrirConfig} title="Configurar qué procesos de empaque son Finca y cuáles Puerto">
-          <FaCog />
-        </Button>
-        <Button size="sm" variant="outline-secondary" onClick={copiar} disabled={!filas.length}>
+        <Button size="sm" variant="outline-secondary" style={{ width: '6.5rem' }} onClick={copiar} disabled={!filas.length}>
           <FaCopy className="me-1" />{copiado ? 'Copiado' : 'Copiar'}
         </Button>
-        <Button size="sm" variant="success" onClick={descargarExcel} disabled={!filas.length}>
+        <Button size="sm" variant="success" style={{ width: '6.5rem' }} onClick={descargarExcel} disabled={!filas.length}>
           <FaFileExcel className="me-1" />Excel
+        </Button>
+        <Button variant="link" className="border-0 text-secondary p-0 ms-1 shadow-none lh-1" onClick={abrirConfig} title="Configuración de la proforma (Finca/Puerto y firmante)">
+          <FaCog size={20} />
         </Button>
       </div>
       {error && <div className="alert alert-danger py-2 small">{error}</div>}
@@ -305,16 +317,26 @@ export default function Proforma() {
           </table>
           <div className="mt-3">
             <Form.Label className="small fw-semibold mb-1">Firmante de la factura proforma</Form.Label>
-            <Form.Select size="sm" value={seleccionFirmante} onChange={(e) => setSeleccionFirmante(e.target.value)}>
-              <option value="">— Sin firmante —</option>
-              {seleccionFirmante && !usuariosFirma.some((u) => u.username === seleccionFirmante) && (
-                <option value={seleccionFirmante}>{firmante?.nombre || seleccionFirmante} (sin firma cargada)</option>
-              )}
-              {usuariosFirma.map((u) => (
-                <option key={u.username} value={u.username}>{[u.nombre, u.apellido].filter(Boolean).join(' ') || u.username}</option>
-              ))}
-            </Form.Select>
-            <div className="form-text">Solo aparecen los usuarios que cargaron su firma en «Mi perfil». Su nombre y firma salen en el PDF.</div>
+            <Form.Control
+              size="sm"
+              list="proforma-firmantes"
+              placeholder="Escriba para buscar un usuario… (vacío = sin firmante)"
+              value={textoFirmante}
+              onChange={(e) => {
+                const v = e.target.value;
+                setTextoFirmante(v);
+                // Si el texto coincide con una sugerencia se toma ese usuario; si no, queda sin firmante.
+                const u = usuariosFirma.find((x) => etiquetaUsuario(x) === v);
+                setSeleccionFirmante(u ? u.username : '');
+              }}
+            />
+            <datalist id="proforma-firmantes">
+              {usuariosFirma.map((u) => <option key={u.username} value={etiquetaUsuario(u)}>{Number(u.tiene_firma) ? 'Con firma' : 'Sin firma'}</option>)}
+            </datalist>
+            {textoFirmante && !seleccionFirmante && (
+              <div className="small text-danger mt-1">Elija un usuario de la lista de sugerencias.</div>
+            )}
+            <div className="form-text">Su nombre, cargo y cédula salen en el PDF. La firma sale si el usuario la cargó en «Mi perfil»; si no, el espacio queda en blanco.</div>
           </div>
           {errorConfig && <div className="text-danger small mt-2">{errorConfig}</div>}
         </Modal.Body>
