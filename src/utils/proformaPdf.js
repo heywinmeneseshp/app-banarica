@@ -5,9 +5,8 @@ import { LOGO_BANARICA } from "./logoBanarica";
 // modelo: encabezado con numero, empresa y logo; datos del cliente; pesos/motonave/condiciones;
 // detalle (cantidad, unidad, descripcion, US$ unidad, US$ total) y firma.
 
-const EMPRESA = { nombre: "C.I. Bana Rica S.A", nit: "NIT 900261404-6" };
-const FIJOS = {
-    agenteAduanal: "Banaduana S.A.S",
+export const EMPRESA = { nombre: "C.I. Bana Rica S.A", nit: "NIT 900261404-6" };
+export const FIJOS = {
     condiciones: "30 DÍAS",
     fax: "000",
 };
@@ -111,7 +110,6 @@ export function crearProformaPdf(fila) {
         ["PUERTO ENTRADA", puerto],
         ["TELÉFONO", fila.cliente_telefono],
         ["FAX", FIJOS.fax],
-        ["AGENTE ADUANAL", FIJOS.agenteAduanal],
     ];
     datos.forEach(([k, v]) => {
         celda(doc, X, y, 45, 6.5, k, { bold: true, align: "left", fill: GRIS_FONDO });
@@ -200,13 +198,17 @@ export function crearProformaPdf(fila) {
     return doc;
 }
 
-export function descargarProformaPdf(fila) {
-    // Nombre: numero de proforma y luego semana, embarque, lugar y booking, separados por guion.
+// Nombre del archivo (PDF o Excel): numero de proforma y luego semana, embarque, lugar y booking.
+export function nombreArchivoProforma(fila) {
     const nombre = [fila.numero, fila.semana, fila.embarque, fila.lugar, fila.booking]
         .filter((v) => v !== undefined && v !== null && String(v).trim() !== "")
         .map((v) => String(v).trim().replace(/\s+/g, " ").replace(/[\\/:*?"<>|]+/g, "-"))
         .join(" - ");
-    crearProformaPdf(fila).save(`${nombre || "Factura proforma"}.pdf`);
+    return nombre || "Factura proforma";
+}
+
+export function descargarProformaPdf(fila) {
+    crearProformaPdf(fila).save(`${nombreArchivoProforma(fila)}.pdf`);
 }
 
 // Abre el PDF en una pestana nueva (sin descargarlo).

@@ -1,7 +1,7 @@
 import React, { useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/router';
 import { Navbar, Nav, DropdownButton, Dropdown, Button, Container } from 'react-bootstrap';
-import { FaEnvelope, FaRobot, FaSignOutAlt, FaUserCircle } from 'react-icons/fa';
+import { FaEnvelope, FaRobot, FaSignOutAlt, FaUserCircle, FaUserSecret } from 'react-icons/fa';
 
 import { useAuth } from '@hooks/useAuth';
 import useAlert from '@hooks/useAlert';
@@ -10,6 +10,7 @@ import AppContext from '@context/AppContext';
 import EditarPerfilModal from "@components/administrador/EditarPerfilModal";
 import MensajesModal from "./MensajesModal";
 import AsistenteIA from "./AsistenteIA";
+import VerComoModal from "./VerComoModal";
 import { estadoAsistente } from '@services/api/asistente';
 import { contarMensajesNoLeidos } from "@services/api/comunicados";
 import Configuracion from '@containers/administrador/Configuracion';
@@ -70,6 +71,7 @@ const Header = () => {
   const [openProfile, setOpenProfile] = useState(false);
   const [openMensajes, setOpenMensajes] = useState(false);
   const [openAsistente, setOpenAsistente] = useState(false);
+  const [openVerComo, setOpenVerComo] = useState(false);
   // El boton del asistente solo aparece si esta configurado y el rol del usuario puede usarlo.
   const [asistenteVisible, setAsistenteVisible] = useState(false);
   useEffect(() => {
@@ -262,6 +264,7 @@ const Header = () => {
 
   return (
     <div className="sticky-top shadow-sm" style={{ zIndex: 1050 }}>
+      <VerComoModal show={openVerComo} onHide={() => setOpenVerComo(false)} />
       {viewAs && (
         <div className="bg-warning text-dark small py-1 px-3 d-flex flex-wrap align-items-center justify-content-center gap-2">
           <span>
@@ -303,6 +306,18 @@ const Header = () => {
                 aria-label="Abrir asistente de IA"
               >
                 <FaRobot />
+              </Button>
+              )}
+              {isSuperAdmin && !viewAs && (
+              <Button
+                variant="link"
+                size="sm"
+                onClick={() => setOpenVerComo(true)}
+                className="w-auto d-inline-flex align-items-center justify-content-center gap-2 px-2 py-1 text-white text-decoration-none border-0 shadow-none"
+                title="Ver como otro usuario"
+                aria-label="Ver la aplicación como otro usuario"
+              >
+                <FaUserSecret />
               </Button>
               )}
               <Button

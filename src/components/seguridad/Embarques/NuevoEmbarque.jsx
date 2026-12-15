@@ -19,8 +19,7 @@ function NuevoEmbarque({ setAlert, element, setOpen, actualizar, crear }) {
         { label: "Buque", field: "id_buque", col: 3, required: true },
         { label: "Destino", field: "id_destino", col: 3, required: true },
         { label: "Viaje", field: "viaje", col: 3, required: true },
-        { label: "Sae", field: "sae", col: 3, required: true },
-        { label: "Anuncio", field: "anuncio", col: 3, required: true },
+        // SAE y anuncio ya no se cargan aqui: se escribe por linea en Gestion Documental.
         { label: "Fecha zarpe", field: "fecha_zarpe", col: 3, type: 'date', required: false },
         { label: "Fecha arribo", field: "fecha_arribo", col: 3, type: 'date', required: true },
         { label: "Observaciones", field: "observaciones", col: 12, required: false },

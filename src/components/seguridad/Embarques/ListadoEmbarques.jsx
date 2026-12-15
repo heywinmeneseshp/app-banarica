@@ -369,8 +369,32 @@ const ListadoEmbarques = () => {
                   </datalist>
                 </td>
                 <td className="text-custom-small text-center" contentEditable={isEditable} onBlur={(e) => handleCellEdit(row.id, "viaje", e.target.innerText)}>{row?.viaje}</td>
-                <td className="text-custom-small text-center" contentEditable={isEditable} onBlur={(e) => handleCellEdit(row.id, "sae", e.target.innerText)}>{row?.sae}</td>
-                <td className="text-custom-small text-center" contentEditable={isEditable} onBlur={(e) => handleCellEdit(row.id, "anuncio", e.target.innerText)}>{row?.anuncio}</td>
+                {/* SAE: el valor viejo del embarque (gris, solo lectura) y las de Gestion Documental por linea. */}
+                <td className="text-custom-small text-center">
+                  {row?.sae_original && <div className="text-muted" title="Valor anterior del embarque (solo lectura). Se edita en Gestión Documental.">{row.sae_original}</div>}
+                  {(row?.saes_gd || []).length > 0 && (
+                    <div className="d-flex flex-wrap justify-content-center gap-1 mt-1">
+                      {row.saes_gd.map((s) => (
+                        <span key={`${s.lugar}-${s.sae}`} className="badge rounded-pill bg-light text-dark border fw-normal" title={`Gestión Documental · ${s.lugar}`}>
+                          {s.sae} <span className="text-muted">· {s.lugar}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </td>
+                {/* Anuncio: el valor viejo del embarque (gris, solo lectura) y las de Gestion Documental por linea. */}
+                <td className="text-custom-small text-center">
+                  {row?.anuncio_original && <div className="text-muted" title="Valor anterior del embarque (solo lectura). Se edita en Gestión Documental.">{row.anuncio_original}</div>}
+                  {(row?.anuncios_gd || []).length > 0 && (
+                    <div className="d-flex flex-wrap justify-content-center gap-1 mt-1">
+                      {row.anuncios_gd.map((s) => (
+                        <span key={`${s.lugar}-${s.anuncio}`} className="badge rounded-pill bg-light text-dark border fw-normal" title={`Gestión Documental · ${s.lugar}`}>
+                          {s.anuncio} <span className="text-muted">· {s.lugar}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </td>
                 <td className="text-custom-small text-center">
                   {isEditable ? (
                     <input

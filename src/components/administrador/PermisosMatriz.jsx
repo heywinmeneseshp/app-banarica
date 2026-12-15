@@ -25,6 +25,7 @@ const BOTON_PANTALLA = [
   ['recepcion_', 'seguridad', 'Recepcion'],
   ['contenedores_', 'seguridad', 'Contenedores'],
   ['programador_', 'transporte', 'Programador'],
+  ['proforma_', 'formatos', 'Proforma'],
 ];
 
 const etiquetaBoton = (b, prefijo) => {

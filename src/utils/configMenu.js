@@ -112,6 +112,8 @@ const botones = [
     "programador_actualizar_pendientes",
     "programador_sellos_configuracion",
     "evidencias_ver_carpeta_drive",
+    "proforma_columnas",
+    "proforma_soportes",
 ];
 
 const menuPrincipal = () => {
