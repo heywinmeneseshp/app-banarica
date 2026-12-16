@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, ButtonGroup, Form, Modal, OverlayTrigger, Popover, Spinner, Table } from 'react-bootstrap';
-import { FaCaretDown, FaCog, FaCopy, FaFilter, FaInfoCircle, FaSortAmountDown, FaSortAmountUp, FaSyncAlt } from 'react-icons/fa';
+import { FaCaretDown, FaCog, FaCopy, FaFilter, FaInfoCircle, FaSortAmountDown, FaSortAmountUp, FaSyncAlt, FaTimes } from 'react-icons/fa';
 import { informeVuce, usuariosAlertaVuce } from '@services/api/programaciones';
 import { encontrarModulo, actualizarModulo } from '@services/api/configuracion';
 import { listarProductos } from '@services/api/productos';
@@ -9,6 +9,7 @@ import { listarProductos } from '@services/api/productos';
 // del formulario VUCE. La configuracion (movimientos y productos de sellos) se guarda en el modulo
 // de configuracion "VUCE".
 const MODULO = 'VUCE';
+const etiquetaUsuario = (u) => `${`${u.nombre || ''} ${u.apellido || ''}`.trim() || u.username} (${u.email || u.username})`;
 
 const hoy = () => {
   const d = new Date();
@@ -400,30 +401,30 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
             <div className="small text-muted mb-2">
               Se envía cuando, después de «Actualizar pendientes», en una línea cambia la placa o el conductor, o se agrega, edita o quita otra placa/conductor.
             </div>
-            <Form.Control size="sm" className="mb-2" placeholder="Buscar usuario…" value={filtroUsuario} onChange={(e) => setFiltroUsuario(e.target.value)} style={{ maxWidth: 360 }} />
-            <div className="d-flex flex-wrap gap-1" style={{ maxHeight: 150, overflowY: 'auto' }}>
-              {usuarios
-                .filter((u) => {
-                  const q = filtroUsuario.trim().toLowerCase();
-                  return !q || `${u.nombre} ${u.apellido} ${u.username} ${u.email}`.toLowerCase().includes(q);
-                })
-                .map((u) => {
-                  const marcado = (borrador.alertaUsuarios || []).includes(u.username);
-                  return (
-                    <Button
-                      key={u.username}
-                      size="sm"
-                      variant={marcado ? 'primary' : 'outline-secondary'}
-                      className="rounded-pill py-0"
-                      title={u.email}
-                      onClick={() => alternar('alertaUsuarios', u.username)}
-                    >
-                      {`${u.nombre || ''} ${u.apellido || ''}`.trim() || u.username}
-                      <span className={marcado ? 'text-white-50 ms-1' : 'text-muted ms-1'}>({u.email})</span>
-                    </Button>
-                  );
-                })}
-              {usuarios.length === 0 && <span className="small text-muted">Cargando usuarios…</span>}
+            <Form.Control size="sm" className="mb-2" list="vuce-usuarios" placeholder="Buscar usuario para agregar…" value={filtroUsuario}
+              style={{ maxWidth: 360 }}
+              onChange={(e) => {
+                const v = e.target.value;
+                const u = usuarios.find((x) => etiquetaUsuario(x) === v);
+                if (u) {
+                  if (!(borrador.alertaUsuarios || []).includes(u.username)) alternar('alertaUsuarios', u.username);
+                  setFiltroUsuario('');
+                } else setFiltroUsuario(v);
+              }} />
+            <datalist id="vuce-usuarios">
+              {usuarios.filter((u) => !(borrador.alertaUsuarios || []).includes(u.username)).map((u) => <option key={u.username} value={etiquetaUsuario(u)} />)}
+            </datalist>
+            <div className="d-flex flex-wrap gap-1">
+              {(borrador.alertaUsuarios || []).map((un) => {
+                const u = usuarios.find((x) => x.username === un);
+                return (
+                  <span key={un} className="badge rounded-pill bg-primary d-inline-flex align-items-center gap-1 fw-normal" style={{ fontSize: '.8rem' }} title={u?.email}>
+                    {u ? (`${u.nombre || ''} ${u.apellido || ''}`.trim() || un) : un}
+                    <FaTimes role="button" aria-label={`Quitar ${un}`} onClick={() => alternar('alertaUsuarios', un)} />
+                  </span>
+                );
+              })}
+              {!(borrador.alertaUsuarios || []).length && <span className="small text-muted">Ningún usuario configurado.</span>}
             </div>
             <div className="d-flex justify-content-end gap-2 mt-3">
               <Button size="sm" variant="outline-secondary" onClick={() => setBorrador(null)}>Cancelar</Button>
