@@ -249,7 +249,7 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
 
   const columnas = useMemo(() => (vista === 'contenedores'
     ? COLUMNAS
-    : [['movimiento', 'Movimiento'], ...COLUMNAS.filter(([c]) => ['lugar', 'sae', 'anuncio', 'naviera', 'semana', 'buque', 'booking', 'fecha_embarque', 'cajas', 'peso_neto', 'peso_bruto', 'conductor', 'cedula', 'placa', 'transportadora'].includes(c))]),
+    : [['movimiento', 'Movimiento'], ...COLUMNAS.filter(([c]) => ['lugar', 'lugar_llenado', 'sae', 'anuncio', 'naviera', 'semana', 'buque', 'booking', 'fecha_embarque', 'cajas', 'peso_neto', 'peso_bruto', 'conductor', 'cedula', 'placa', 'transportadora'].includes(c))]),
   [vista]);
 
   // Al cambiar de vista se limpian filtros y orden.
