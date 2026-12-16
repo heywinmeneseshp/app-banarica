@@ -64,7 +64,7 @@ const menuCompleto = {
     ],
     // Formatos: se agregan aqui a medida que se crean ([ruta, "Nombre"]).
     formatos: [
-        ["proforma", "Proforma"],
+        ["proforma", "Gestion Documental"],
         ["CartasAntinarcoticos", "Cartas antinarcoticos"],
     ],
 };

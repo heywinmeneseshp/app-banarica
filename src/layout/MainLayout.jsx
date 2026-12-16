@@ -5,6 +5,7 @@ import {
   clearSession,
   getLastActivityAt,
   getToken,
+  persistToken,
   setLastActivityAt,
   setSessionNotice,
 } from 'utils/session';
@@ -22,6 +23,9 @@ export default function MainLayout({ children }) {
   const countdownIntervalRef = useRef(null);
   const logoutDeadlineRef = useRef(null);
   const lastHandledActivityRef = useRef(0);
+  const scheduleRef = useRef(null);
+  const cookieRenovadaRef = useRef(0);
+  const basisRef = useRef(0);
   const [showInactivityWarning, setShowInactivityWarning] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState(WARNING_WINDOW_MS / 1000);
   // Antes {children} se renderizaba siempre, incluso sin sesion: la pagina
@@ -75,6 +79,12 @@ export default function MainLayout({ children }) {
   }, [clearInactivityTimers, router, setAlmacenByUser, setUser]);
 
   const startWarningCountdown = useCallback(() => {
+    // Otra pestana pudo tener actividad mas reciente: se reprograma en vez de avisar.
+    const stored = getLastActivityAt();
+    if (stored && stored > basisRef.current && scheduleRef.current) {
+      scheduleRef.current(stored);
+      return;
+    }
     setShowInactivityWarning(true);
 
     const updateCountdown = () => {
@@ -113,7 +123,10 @@ export default function MainLayout({ children }) {
       return;
     }
 
-    setLastActivityAt(safeLastActivityAt);
+    // No se retrocede la ultima actividad guardada (otra pestana pudo registrar una mas reciente).
+    const stored = getLastActivityAt();
+    if (!stored || safeLastActivityAt > stored) setLastActivityAt(safeLastActivityAt);
+    basisRef.current = safeLastActivityAt;
     logoutDeadlineRef.current = logoutDeadline;
     setRemainingSeconds(Math.ceil(Math.min(remainingMs, WARNING_WINDOW_MS) / 1000));
 
@@ -128,9 +141,16 @@ export default function MainLayout({ children }) {
     }
 
     logoutTimeoutRef.current = setTimeout(() => {
+      // Antes de cerrar se revisa la actividad de todas las pestanas.
+      const ultima = getLastActivityAt();
+      if (ultima && ultima > safeLastActivityAt && scheduleRef.current) {
+        scheduleRef.current(ultima);
+        return;
+      }
       redirectToLogin('La sesion se cerro por 30 minutos de inactividad. Inicia sesion nuevamente para continuar.');
     }, remainingMs);
   }, [clearInactivityTimers, redirectToLogin, startWarningCountdown]);
+  scheduleRef.current = scheduleInactivityTimers;
 
   useEffect(() => {
     if (isPublicRoute) {
@@ -167,6 +187,13 @@ export default function MainLayout({ children }) {
       }
 
       lastHandledActivityRef.current = now;
+      // La cookie del token dura 30 min y antes solo se renovaba con respuestas de la API: si el
+      // usuario trabajaba sin guardar (formularios, tablas), vencia y la sesion se cerraba.
+      if (now - cookieRenovadaRef.current > 60 * 1000) {
+        const token = getToken();
+        if (token) persistToken(token);
+        cookieRenovadaRef.current = now;
+      }
       scheduleInactivityTimers(now);
     };
 
@@ -179,17 +206,18 @@ export default function MainLayout({ children }) {
       scheduleInactivityTimers(storedLastActivity);
     };
 
-    const events = ['click', 'keydown', 'mousemove', 'scroll', 'touchstart'];
+    // Captura: el scroll dentro de tablas y ventanas no sube hasta window.
+    const events = ['click', 'keydown', 'mousemove', 'scroll', 'touchstart', 'pointerdown', 'wheel', 'input', 'change'];
 
     events.forEach((eventName) => {
-      window.addEventListener(eventName, handleActivity, { passive: true });
+      window.addEventListener(eventName, handleActivity, { passive: true, capture: true });
     });
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       events.forEach((eventName) => {
-        window.removeEventListener(eventName, handleActivity);
+        window.removeEventListener(eventName, handleActivity, { capture: true });
       });
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };

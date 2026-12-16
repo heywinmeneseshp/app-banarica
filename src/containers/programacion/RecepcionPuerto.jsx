@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Button, Col, Form, Modal, Row } from 'react-bootstrap';
 import { FaCamera, FaCheckCircle, FaCog, FaPlus, FaRegCommentDots, FaSearch, FaTrashAlt } from 'react-icons/fa';
+import { MdNoteAdd } from 'react-icons/md';
+import ProgramadorEvidenceModal from '@containers/programacion/ProgramadorEvidenceModal';
 import { IoEyeSharp } from 'react-icons/io5';
 import endPoints from '@services/api';
 import ContenedoresLlenados from '@containers/seguridad/ContenedoresLlenados';
@@ -105,11 +107,10 @@ export default function RecepcionPuerto() {
   const ordenadas = useMemo(() => [...visibles].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))
     || String(a.placa || '').localeCompare(String(b.placa || ''))
     || String(a.conductor || '').localeCompare(String(b.conductor || ''))
-    || String(a.finca || '').localeCompare(String(b.finca || ''))
     || a.id - b.id), [visibles]);
   const spans = useMemo(() => {
     const viaje = (f) => `${String(f.fecha).slice(0, 10)}|${f.placa}|${f.conductor}`;
-    const out = ordenadas.map(() => ({ viaje: 1, finca: 1 }));
+    const out = ordenadas.map(() => ({ viaje: 1 }));
     for (let i = 0; i < ordenadas.length; i += 1) {
       if (i > 0 && viaje(ordenadas[i]) === viaje(ordenadas[i - 1])) {
         out[i].viaje = 0;
@@ -118,23 +119,29 @@ export default function RecepcionPuerto() {
         while (i + n < ordenadas.length && viaje(ordenadas[i + n]) === viaje(ordenadas[i])) n += 1;
         out[i].viaje = n;
       }
-      const mismaFinca = (x, y) => viaje(x) === viaje(y) && (x.finca || '') === (y.finca || '');
-      if (i > 0 && mismaFinca(ordenadas[i], ordenadas[i - 1])) {
-        out[i].finca = 0;
-      } else {
-        let n = 1;
-        while (i + n < ordenadas.length && mismaFinca(ordenadas[i + n], ordenadas[i])) n += 1;
-        out[i].finca = n;
-      }
     }
     return out;
   }, [ordenadas]);
+  // Viajes (fecha, placa, conductor) con sus lineas del Programador.
+  const viajes = useMemo(() => {
+    const out = [];
+    ordenadas.forEach((f, i) => { if (spans[i].viaje > 0) out.push({ key: f.id, lineas: ordenadas.slice(i, i + spans[i].viaje) }); });
+    return out;
+  }, [ordenadas, spans]);
   const totalCajas = visibles.reduce((s, f) => s + Number(f.cajas || 0), 0);
   const conFotos = visibles.filter((f) => f.fotos.length).length;
 
   const actualizarFotos = (id, fotos) => {
     setFilas((fs) => fs.map((f) => (f.id === id ? { ...f, fotos } : f)));
     setLineaFotos((l) => (l && l.id === id ? { ...l, fotos } : l));
+  };
+
+  // Ventana para subir evidencia: tomar foto con la camara o elegir de la galeria.
+  const [subirModal, setSubirModal] = useState(null); // { linea, files, results }
+  const agregarFotos = (e) => {
+    const nuevos = Array.from(e.target.files || []);
+    e.target.value = '';
+    setSubirModal((s) => (s ? { ...s, files: [...s.files, ...nuevos].slice(0, 20) } : s));
   };
 
   const subirFotos = async (linea, archivos) => {
@@ -146,6 +153,7 @@ export default function RecepcionPuerto() {
       [...archivos].forEach((a) => fd.append('fotos', a));
       const r = await axios.post(`${endPoints.recepcionPuerto}/${linea.id}/fotos`, fd);
       actualizarFotos(linea.id, r.data?.fotos || []);
+      setSubirModal((s) => (s && s.linea.id === linea.id ? { ...s, files: [], results: { totalFotos: archivos.length } } : s));
     } catch (e) {
       setError(e?.response?.data?.message || 'No fue posible subir las fotos.');
     } finally {
@@ -156,23 +164,68 @@ export default function RecepcionPuerto() {
   const quitarFoto = async (linea, foto) => {
     if (!window.confirm(`¿Quitar la foto «${foto.nombre}» de esta línea? El archivo sigue en Drive.`)) return;
     try {
-      const r = await axios.delete(`${endPoints.recepcionPuerto}/fotos/${foto.id}`);
-      actualizarFotos(linea.id, r.data?.fotos || []);
+      await axios.delete(`${endPoints.recepcionPuerto}/fotos/${foto.id}`);
+      setLineaFotos((l) => (l ? { ...l, fotos: l.fotos.filter((x) => x.id !== foto.id) } : l));
+      cargar();
     } catch (e) {
       setError(e?.response?.data?.message || 'No fue posible quitar la foto.');
     }
   };
 
-  const abrirRecibir = async (linea) => {
+  // Todos los recibos de una fruta (se puede recibir en partes) y lo recibido / pendiente.
+  const estadoFruta = (linea, fruta) => {
+    const completa = (linea.recibos || []).find((r) => r.producto == null);
+    if (completa) {
+      const d = (completa.detalle || []).find((y) => String(y.producto) === String(fruta.producto));
+      const rec = d ? Number(d.cajas || 0) : ((linea.frutas || []).length === 1 ? Number(completa.cajas || 0) : null);
+      return { recibos: [completa], recibidas: rec, pendiente: 0 };
+    }
+    const recibos = (linea.recibos || []).filter((r) => String(r.producto) === String(fruta.producto));
+    const recibidas = recibos.length ? recibos.reduce((s, r) => s + Number(r.cajas || 0), 0) : null;
+    return { recibos, recibidas, pendiente: Math.max(0, Number(fruta.cajas || 0) - (recibidas || 0)) };
+  };
+
+  // Frutas de un viaje sumadas por producto (la misma fruta de varias lineas va en una sola fila).
+  const frutasDelViaje = (lineas) => {
+    const m = new Map();
+    lineas.forEach((l) => (l.frutas || []).forEach((x) => {
+      const k = String(x.producto);
+      if (!m.has(k)) m.set(k, { producto: x.producto, fruta: x.fruta, cajas: 0, partes: [] });
+      const g = m.get(k);
+      g.cajas += Number(x.cajas || 0);
+      g.partes.push({ linea: l, fruta: x });
+    }));
+    return [...m.values()];
+  };
+  const estadoGrupo = (g) => {
+    const est = g.partes.map((p) => estadoFruta(p.linea, p.fruta));
+    const conDato = est.filter((e) => e.recibidas != null);
+    // Contenedores recibidos (sumando las partes que fueron al mismo contenedor).
+    const porCont = new Map();
+    est.forEach((e) => e.recibos.forEach((rc) => {
+      const prev = porCont.get(rc.contenedor);
+      porCont.set(rc.contenedor, prev ? { ...prev, cajas: prev.cajas + Number(rc.cajas || 0) } : { ...rc, cajas: Number(rc.cajas || 0) });
+    }));
+    return {
+      recibidas: conDato.length ? conDato.reduce((s, e) => s + e.recibidas, 0) : null,
+      pendiente: est.reduce((s, e) => s + e.pendiente, 0),
+      recibos: [...porCont.values()],
+    };
+  };
+
+  // Se recibe fruta por fruta: cada una puede ir a un contenedor distinto.
+  const abrirRecibir = async (linea, fruta, partes = [{ linea, fruta }]) => {
     setErrorRecibir('');
-    const productos = linea.frutas.map((x) => ({ producto: x.producto, fruta: x.fruta, cajas: x.cajas }));
-    setRecibir({ linea, contenedor: '', crear: false, productos, opciones: [], booking: linea.bl, cargando: true, elegido: null });
+    // Por defecto, el saldo pendiente de la fruta (sumando sus lineas del viaje).
+    const pendiente = partes.reduce((s, p) => s + estadoFruta(p.linea, p.fruta).pendiente, 0);
+    const productos = [{ producto: fruta.producto, fruta: fruta.fruta, cajas: pendiente || fruta.cajas }];
+    setRecibir({ linea, fruta, partes, pendiente, contenedor: '', crear: false, productos, opciones: [], booking: linea.bl, cargando: true, elegido: null });
     setBusqueda('');
     setResultados([]);
     try {
       const [r, mios] = await Promise.all([
         axios.get(`${endPoints.recepcionPuerto}/${linea.id}/contenedores`),
-        axios.get(`${endPoints.recepcionPuerto}/mis-contenedores`, { params: { semana: linea.semana } }),
+        axios.get(`${endPoints.recepcionPuerto}/mis-contenedores`, { params: { semana: linea.semana, fecha: String(linea.fecha || '').slice(0, 10) } }),
       ]);
       setRecibir((s) => (s && s.linea.id === linea.id ? { ...s, opciones: mios.data?.contenedores || [], capacidades: r.data?.capacidades || {}, cargando: false } : s));
     } catch {
@@ -197,17 +250,31 @@ export default function RecepcionPuerto() {
     setGuardandoRecibo(true);
     setErrorRecibir('');
     try {
-      await axios.post(`${endPoints.recepcionPuerto}/${recibir.linea.id}/recibir`, {
-        contenedor: codigo,
-        crearContenedor: recibir.crear,
-        fecha: hoy(),
-        observaciones: (recibir.observaciones || '').trim(),
-        productos: recibir.productos.map((p) => ({ producto: p.producto, cajas: Number(p.cajas) })),
-      });
+      // Las cajas se reparten entre las lineas del viaje con saldo, en orden (una recepcion por linea).
+      let resto = recibir.productos.reduce((s, p) => s + Number(p.cajas || 0), 0);
+      if (recibir.pendiente && resto > recibir.pendiente) throw new Error(`Solo quedan ${fmt(recibir.pendiente)} cajas pendientes de esta fruta en el viaje.`);
+      const partes = (recibir.partes || [{ linea: recibir.linea, fruta: recibir.fruta }])
+        .map((p) => ({ ...p, pend: estadoFruta(p.linea, p.fruta).pendiente }))
+        .filter((p) => p.pend > 0);
+      let primero = true;
+      for (let i = 0; i < partes.length && resto > 0; i += 1) {
+        const cajas = i === partes.length - 1 ? resto : Math.min(partes[i].pend, resto);
+        await axios.post(`${endPoints.recepcionPuerto}/${partes[i].linea.id}/recibir`, {
+          contenedor: codigo,
+          crearContenedor: recibir.crear && primero,
+          fecha: hoy(),
+          observaciones: (recibir.observaciones || '').trim(),
+          producto: recibir.fruta?.producto,
+          productos: [{ producto: recibir.fruta?.producto, cajas }],
+        });
+        primero = false;
+        resto -= cajas;
+      }
       setRecibir(null);
       cargar();
     } catch (e) {
-      setErrorRecibir(e?.response?.data?.message || 'No fue posible recibir la línea.');
+      setErrorRecibir(e?.response?.data?.message || e.message || 'No fue posible recibir la línea.');
+      cargar();
     } finally {
       setGuardandoRecibo(false);
     }
@@ -240,30 +307,39 @@ export default function RecepcionPuerto() {
   };
 
   const inputFotos = (linea, texto) => (
-    // eslint-disable-next-line jsx-a11y/label-has-associated-control
-    <label title={texto} className={texto === 'icono'
-      ? `m-0 p-0 lh-1 ${linea.fotos.length ? 'text-secondary' : 'text-primary'} ${subiendo === linea.id ? 'pe-none' : ''}`
-      : `btn btn-sm btn-primary m-0 text-nowrap ${subiendo === linea.id ? 'disabled' : ''}`} style={{ cursor: 'pointer' }}>
+    <button type="button" title={texto === 'icono' ? 'Subir fotos' : texto} disabled={subiendo === linea.id}
+      onClick={() => { if (texto !== 'icono') setLineaFotos(null); setSubirModal({ linea, files: [], results: null }); }}
+      className={texto === 'icono'
+        ? `btn btn-link p-0 lh-1 shadow-none ${linea.fotos.length ? 'text-secondary' : 'text-primary'}`
+        : 'btn btn-sm btn-primary m-0 text-nowrap'}>
       {subiendo === linea.id ? <span className="spinner-border spinner-border-sm" role="status" /> : <FaCamera className={texto === 'icono' ? '' : 'me-1'} size={texto === 'icono' ? 15 : undefined} />}
       {texto !== 'icono' && (subiendo === linea.id ? ' Subiendo…' : texto)}
-      <input type="file" accept="image/*" multiple className="d-none" aria-label="Subir fotos de evidencia"
-        onChange={(e) => { const a = e.target.files; subirFotos(linea, a ? [...a] : []); e.target.value = ''; }} />
-    </label>
+    </button>
   );
 
-  const selectorVista = (
-    <div className="btn-group btn-group-sm mt-2" role="group">
-      <button type="button" className={`btn ${vista === 'recepcion' ? 'btn-secondary' : 'btn-outline-secondary'}`} onClick={() => setVista('recepcion')}>Recepción</button>
-      <button type="button" className={`btn ${vista === 'llenados' ? 'btn-secondary' : 'btn-outline-secondary'}`} onClick={() => setVista('llenados')}>Contenedores llenados</button>
-    </div>
+  // Encabezado con las vistas a la derecha (mismo estilo de Embarques).
+  const encabezado = (
+    <>
+      <style>{'@media (max-width: 575.98px){.rp-titulo{font-size:1.35rem}.rp-vistas{width:100%}.rp-vistas .btn{width:50%!important}}'}</style>
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h2 className="mb-1 rp-titulo">Recepción Puerto</h2>
+        <div className="btn-group rp-vistas" role="group">
+          {[['recepcion', 'Recepción'], ['llenados', 'Contenedores Puerto']].map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setVista(id)}
+              className={`btn btn-sm ${vista === id ? 'btn-primary' : 'btn-secondary'}`} style={{ width: '10.5rem' }}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="line"></div>
+    </>
   );
 
   if (vista === 'llenados') {
     return (
       <>
-        <h2 className="mb-1">Recepción Puerto</h2>
-        <div className="line"></div>
-        {selectorVista}
+        {encabezado}
         <div className="mt-2"><ContenedoresLlenados /></div>
       </>
     );
@@ -271,11 +347,9 @@ export default function RecepcionPuerto() {
 
   return (
     <>
-      <h2 className="mb-1">Recepción Puerto</h2>
-      <div className="line"></div>
-      {selectorVista}
+      {encabezado}
 
-      <Row xs={1} sm={2} md={4} lg={6} className="g-2 mt-1">
+      <Row xs={2} md={4} lg={6} className="g-2 mt-1">
         <Col>
           <Form.Label htmlFor="rp-ini" className="small mb-0">Fecha inicial</Form.Label>
           <Form.Control id="rp-ini" type="date" size="sm" value={fechaIni} onChange={(e) => { setFechaIni(e.target.value); if (e.target.value > fechaFin) setFechaFin(e.target.value); }} />
@@ -313,83 +387,111 @@ export default function RecepcionPuerto() {
       </div>
       {error && <div className="alert alert-danger py-2 small">{error}</div>}
 
-      <style>{'.tabla-compacta td,.tabla-compacta th{padding:.15rem .35rem;line-height:1.2;white-space:nowrap}.tabla-compacta tr.inicio-viaje>td{border-top:2px solid #adb5bd}'}</style>
-      <div className="table-responsive">
-        <table className="table table-striped table-bordered table-sm text-center align-middle mb-2 tabla-compacta">
-          <thead className="align-middle">
-            <tr>
-              {['Fecha', 'Movimiento', 'Finca origen', 'Placa', 'Conductor', 'Fruta', 'Cajas', 'Seriales', 'Evidencia', 'Recepción'].map((h) => (
-                <th key={h} className="text-custom-small text-center">{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {!cargando && visibles.length === 0 && (
-              <tr><td colSpan={10} className="text-custom-small text-muted py-4">No hay líneas de {movimientos.join(', ') || 'puerto'} en estas fechas.</td></tr>
-            )}
-            {ordenadas.map((f, idx) => (
-              <tr key={f.id} className={spans[idx].viaje ? 'inicio-viaje' : ''}>
-                <td className="text-custom-small text-nowrap">{String(f.fecha || '').slice(0, 10)}</td>
-                <td className="text-custom-small">{f.movimiento}</td>
-                {spans[idx].finca > 0 && <td rowSpan={spans[idx].finca} className="text-custom-small bg-white">{f.finca || '—'}</td>}
-                {spans[idx].viaje > 0 && <td rowSpan={spans[idx].viaje} className="text-custom-small fw-semibold text-nowrap bg-white">{f.placa || '—'}</td>}
-                {spans[idx].viaje > 0 && <td rowSpan={spans[idx].viaje} className="text-custom-small bg-white">{f.conductor || '—'}</td>}
-                <td className="text-custom-small text-start">
-                  {f.frutas.length ? f.frutas.map((x) => `${x.fruta}${f.frutas.length > 1 ? ` (${fmt(x.cajas)})` : ''}`).join(' · ') : '—'}
-                </td>
-                <td className="text-custom-small text-nowrap">{fmt(f.cajas)}</td>
-                <td className="text-custom-small">{f.seriales.length ? (
-                  // Como en el Dashboard: el conteo abre la ventana con cada serial y su hora de registro.
-                  <button type="button" className="btn btn-link btn-sm p-0 text-decoration-none" style={{ fontSize: 'inherit' }} onClick={() => setLineaSeriales(f)}>
-                    {f.seriales.length} serial{f.seriales.length > 1 ? 'es' : ''}
-                  </button>
-                ) : '—'}</td>
-                <td className="text-custom-small">
-                  <div className="d-flex justify-content-center align-items-center gap-3">
-                    {f.fotos.length > 0 && (
-                      <button type="button" className="btn btn-sm btn-link text-success p-0 text-decoration-none text-nowrap" onClick={() => setLineaFotos(f)} title="Ver fotos">
-                        <FaCheckCircle className="me-1" />{f.fotos.length}
-                      </button>
-                    )}
-                    {inputFotos(f, 'icono')}
-                  </div>
-                </td>
-                <td className="text-custom-small">
-                  {f.recibo ? (
-                    <span className="text-success fw-semibold" title={`Recibido por ${f.recibo.por || ''} · ${String(f.recibo.fecha || '').slice(0, 10)}${f.recibo.creado ? ' · contenedor nuevo' : ''}${f.recibo.observaciones ? `\nObservaciones: ${f.recibo.observaciones}` : ''}`}>
-                      <FaCheckCircle className="me-1" />{f.recibo.contenedor}
-                      {f.recibo.observaciones && <FaRegCommentDots className="ms-1 text-muted" size={11} />}
+      {/* Una tarjeta por viaje (movil y escritorio) */}
+      {!cargando && visibles.length === 0 && <div className="text-muted small text-center py-3">No hay líneas de {movimientos.join(', ') || 'puerto'} en estas fechas.</div>}
+      <div className="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-2 mb-2">
+        {viajes.map((v) => {
+          const f = v.lineas[0];
+          const grupos = frutasDelViaje(v.lineas);
+          const seriales = v.lineas.flatMap((y) => y.seriales);
+          const fotos = v.lineas.flatMap((y) => y.fotos);
+          return (
+            <div key={`m-${v.key}`} className="col">
+            <div className="border rounded bg-white h-100 d-flex flex-column">
+              <div className="d-flex align-items-center gap-2 px-2 py-1 bg-dark text-white rounded-top">
+                <span className="fw-bold" style={{ fontSize: '1.05rem' }}>{f.placa || '—'}</span>
+                <span className="text-truncate">{f.conductor || '—'}</span>
+                <span className="ms-auto text-white-50 text-nowrap">{String(f.fecha || '').slice(5, 10)}</span>
+              </div>
+              {/* Cabecera de columnas */}
+              <div className="d-flex align-items-end gap-2 px-2 pt-1 text-muted" style={{ fontSize: '.72rem' }}>
+                <span className="flex-grow-1">Fruta</span>
+                <span className="text-end" style={{ width: 56 }}>Cajas</span>
+                <span className="text-end" style={{ width: 66 }}>Recibidas</span>
+                <span style={{ width: 30 }} />
+              </div>
+              {grupos.map((g) => {
+                const est = estadoGrupo(g);
+                const dif = est.recibidas == null ? 0 : est.recibidas - g.cajas;
+                return (
+                  <div key={`mf-${g.producto}`} className="d-flex align-items-center gap-2 px-2 py-1 border-bottom" style={{ fontSize: '.92rem' }}>
+                    <div className="flex-grow-1" style={{ minWidth: 0 }}>
+                      <div className="text-truncate fw-semibold">{g.fruta}</div>
+                      {est.recibos.length > 0 && (
+                        <div className="text-dark" style={{ fontSize: '.82rem' }}>
+                          {est.recibos.map((rc, k) => (
+                            <span key={rc.contenedor} className="text-nowrap" title={`${fmt(rc.cajas)} cajas · Recibido por ${rc.por || ''} · ${String(rc.fecha || '').slice(0, 10)}${rc.creado ? ' · contenedor nuevo' : ''}${rc.observaciones ? `\nObservaciones: ${rc.observaciones}` : ''}`}>
+                              {k > 0 && ' · '}<span className="fw-semibold">{rc.contenedor}</span>
+                              {est.recibos.length > 1 && <span className="text-muted ms-1" style={{ fontSize: '.72rem' }}>{fmt(rc.cajas)}</span>}
+                              {rc.observaciones && <FaRegCommentDots className="ms-1 text-muted" size={11} />}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-end fw-semibold" style={{ width: 56 }}>{fmt(g.cajas)}</span>
+                    <span className={`text-end ${dif ? 'text-danger fw-semibold' : ''}`} style={{ width: 66 }} title={dif ? `Diferencia: ${dif > 0 ? '+' : ''}${fmt(dif)}` : ''}>
+                      {est.recibidas == null ? <span className="text-muted">—</span> : fmt(est.recibidas)}
+                      {dif !== 0 && <div style={{ fontSize: '.7rem' }}>({dif > 0 ? '+' : ''}{fmt(dif)})</div>}
                     </span>
-                  ) : (
-                    <Button size="sm" variant="success" className="py-0 px-2" onClick={() => abrirRecibir(f)}>Recibir</Button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                    <span className="d-inline-flex justify-content-center" style={{ width: 30 }}>
+                      {est.pendiente > 0 && (
+                        <Button size="sm" variant="link" className="p-0 lh-1 text-decoration-none d-inline-flex flex-column align-items-center shadow-none"
+                          style={{ fontSize: '.7rem', color: est.recibos.length ? '#b26a00' : '#198754' }}
+                          title={est.recibos.length ? `Recibir saldo: ${fmt(est.pendiente)} cajas pendientes` : `Recibir ${fmt(g.cajas)} cajas`}
+                          aria-label={est.recibos.length ? 'Recibir saldo' : 'Recibir'}
+                          onClick={() => abrirRecibir(g.partes[0].linea, { producto: g.producto, fruta: g.fruta, cajas: g.cajas }, g.partes)}>
+                          <MdNoteAdd size={22} />{est.recibos.length > 0 && <span className="fw-semibold">{fmt(est.pendiente)}</span>}
+                        </Button>
+                      )}
+                    </span>
+                  </div>
+                );
+              })}
+              <div className="d-flex align-items-center gap-3 px-2 py-1 small mt-auto">
+                <span className="text-muted">{[...new Set(v.lineas.map((y) => y.movimiento))].join(', ')}</span>
+                <span className="ms-auto" />
+                {seriales.length > 0 && (
+                  <button type="button" className="btn btn-link btn-sm p-0 text-decoration-none" onClick={() => setLineaSeriales({ ...f, seriales, frutas: grupos })}>
+                    {seriales.length} serial{seriales.length > 1 ? 'es' : ''}
+                  </button>
+                )}
+                {fotos.length > 0 && (
+                  <button type="button" className="btn btn-link btn-sm p-0 text-success text-decoration-none" onClick={() => setLineaFotos({ ...f, fotos })} title="Ver fotos">
+                    <FaCheckCircle className="me-1" />{fotos.length}
+                  </button>
+                )}
+                <span className="d-inline-flex justify-content-center" style={{ width: 30 }}>{inputFotos(f, 'icono')}</span>
+              </div>
+            </div>
+            </div>
+          );
+        })}
       </div>
+
 
       {/* Recibir una linea en un contenedor (pantalla completa en celular) */}
       <Modal show={Boolean(recibir)} onHide={() => !guardandoRecibo && setRecibir(null)} centered size="lg" fullscreen="sm-down" scrollable>
         <Modal.Header closeButton className="py-2">
-          <div className="small">
-            <span className="fw-semibold">Recibir {recibir?.linea?.placa}</span>
+          <div style={{ fontSize: "1.05rem" }}>
+            <span className="fw-semibold">Recibir {recibir?.fruta?.fruta || ""} · {recibir?.linea?.placa}</span>
             <span className="text-muted"> · {recibir?.linea?.finca || '—'} · {recibir?.booking || '—'} · {recibir?.linea?.semana}</span>
           </div>
         </Modal.Header>
-        <Modal.Body className="small">
+        <Modal.Body style={{ fontSize: ".95rem" }}>
           {/* Paso 1: contenedor */}
           <div className="d-flex align-items-center gap-2 mb-2">
             <span className="fw-semibold">Contenedor</span>
             <div className="btn-group btn-group-sm ms-auto" role="group">
-              <Button size="sm" variant={!recibir?.crear ? 'secondary' : 'outline-secondary'} onClick={() => setRecibir((s) => ({ ...s, crear: false, contenedor: '', elegido: null }))}>Existente</Button>
-              <Button size="sm" variant={recibir?.crear ? 'secondary' : 'outline-secondary'} onClick={() => setRecibir((s) => ({ ...s, crear: true, contenedor: '', elegido: null }))}><FaPlus className="me-1" size={10} />Nuevo</Button>
+              <Button size="sm" style={{ width: '7.5rem' }} variant={!recibir?.crear ? 'primary' : 'outline-primary'} onClick={() => setRecibir((s) => ({ ...s, crear: false, contenedor: '', elegido: null }))}>Existente</Button>
+              <Button size="sm" style={{ width: '7.5rem' }} variant={recibir?.crear ? 'primary' : 'outline-primary'} onClick={() => setRecibir((s) => ({ ...s, crear: true, contenedor: '', elegido: null }))}><FaPlus className="me-1" size={10} />Nuevo</Button>
             </div>
           </div>
 
           {recibir && !recibir.crear && (() => {
             const elegir = (o) => { setRecibir((s) => ({ ...s, contenedor: o.contenedor, elegido: o })); setBusqueda(''); setResultados([]); };
+            // Los contenedores llenos no se muestran.
+            const disponibles = (lista) => (lista || []).filter((o) => !(o.ocupacion >= 0.999));
             // Tarjeta de un contenedor: contenedor y ocupacion arriba; semana, booking y frutas debajo.
             const tarjeta = (o) => {
               const lleno = o.ocupacion >= 0.999;
@@ -403,7 +505,7 @@ export default function RecepcionPuerto() {
                     <span className="ms-auto text-nowrap">{fmt(o.cajas)}</span>
                     <span className={`text-nowrap ${lleno ? 'text-danger' : 'text-muted'}`} style={{ width: '2.6rem', textAlign: 'right' }}>{lleno ? 'Lleno' : `${Math.round(o.ocupacion * 100)}%`}</span>
                   </div>
-                  <div className="text-muted text-truncate" style={{ fontSize: '.72rem' }}>{o.frutas.length ? o.frutas.map((x) => `${x.fruta} ${fmt(x.cajas)}`).join(' · ') : 'Vacío'}</div>
+                  <div className="text-muted text-truncate" style={{ fontSize: '.84rem' }}>{o.frutas.length ? o.frutas.map((x) => `${x.fruta} ${fmt(x.cajas)}`).join(' · ') : 'Vacío'}</div>
                 </button>
               );
             };
@@ -418,14 +520,14 @@ export default function RecepcionPuerto() {
                 {busqueda.trim().length >= 3 ? (
                   <div className="border rounded mb-2" style={{ maxHeight: '30vh', overflowY: 'auto' }}>
                     {buscando && <div className="text-muted px-2 py-1">Buscando…</div>}
-                    {!buscando && !resultados.length && <div className="text-muted px-2 py-1">Sin resultados.</div>}
-                    {!buscando && resultados.map(tarjeta)}
+                    {!buscando && !disponibles(resultados).length && <div className="text-muted px-2 py-1">Sin resultados.</div>}
+                    {!buscando && disponibles(resultados).map(tarjeta)}
                   </div>
                 ) : (
                   <>
-                    <div className="text-muted mb-1" style={{ fontSize: '.72rem' }}>Creados por usted en {recibir.linea.semana || 'la semana'}</div>
-                    {recibir.opciones.length > 0
-                      ? <div className="border rounded mb-2" style={{ maxHeight: '30vh', overflowY: 'auto' }}>{recibir.opciones.map(tarjeta)}</div>
+                    <div className="text-muted mb-1" style={{ fontSize: '.84rem' }}>Creados por usted el {String(recibir.linea.fecha || '').slice(0, 10)}</div>
+                    {disponibles(recibir.opciones).length > 0
+                      ? <div className="border rounded mb-2" style={{ maxHeight: '30vh', overflowY: 'auto' }}>{disponibles(recibir.opciones).map(tarjeta)}</div>
                       : <div className="text-muted mb-2">Ninguno. Búsquelo o cree uno nuevo.</div>}
                     {busqueda.trim().length > 0 && <div className="text-muted">Escriba al menos 3 caracteres para buscar.</div>}
                   </>
@@ -438,7 +540,7 @@ export default function RecepcionPuerto() {
             <>
               <Form.Control size="sm" placeholder="ABCD1234567" className="font-monospace" maxLength={11} value={recibir.contenedor}
                 onChange={(e) => setRecibir((s) => ({ ...s, contenedor: e.target.value.toUpperCase().replace(/\s+/g, '') }))} aria-label="Contenedor nuevo" />
-              <div className="text-muted mt-1" style={{ fontSize: '.72rem' }}>Se crea con inspección de vacío. Llenado: Puerto.</div>
+              <div className="text-muted mt-1" style={{ fontSize: '.84rem' }}>Se crea con inspección de vacío. Llenado: Puerto.</div>
             </>
           )}
 
@@ -448,7 +550,7 @@ export default function RecepcionPuerto() {
             <div key={`${p.producto}-${i}`} className="d-flex align-items-center gap-2 border-bottom py-1">
               <div className="flex-grow-1" style={{ minWidth: 0 }}>
                 <div className="fw-semibold text-truncate">{p.fruta}</div>
-                <div className="text-muted" style={{ fontSize: '.72rem' }}>
+                <div className="text-muted" style={{ fontSize: '.84rem' }}>
                   Máx. {capRecibo?.maximo(p) != null ? fmt(capRecibo.maximo(p)) : '—'}
                 </div>
               </div>
@@ -563,6 +665,19 @@ export default function RecepcionPuerto() {
           <Button size="sm" variant="primary" onClick={guardarConfig}>Guardar</Button>
         </Modal.Footer>
       </Modal>
+      <ProgramadorEvidenceModal
+        show={Boolean(subirModal)}
+        selectedProgramacion={subirModal ? { fecha: String(subirModal.linea.fecha || '').slice(0, 10), vehiculoLabel: subirModal.linea.placa } : null}
+        evidenceFiles={subirModal?.files || []}
+        evidenceResults={subirModal?.results || null}
+        uploadingEvidencia={Boolean(subiendo)}
+        onClose={() => !subiendo && setSubirModal(null)}
+        onFilesChange={agregarFotos}
+        onCameraFilesChange={agregarFotos}
+        onRemoveFile={(i) => setSubirModal((s) => ({ ...s, files: s.files.filter((_, k) => k !== i) }))}
+        onUpload={() => subirModal && subirFotos(subirModal.linea, subirModal.files)}
+        onReset={() => setSubirModal((s) => ({ ...s, files: [], results: null }))}
+      />
     </>
   );
 }

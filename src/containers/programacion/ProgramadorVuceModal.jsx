@@ -18,6 +18,7 @@ const kg = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).to
 
 const COLUMNAS = [
   ['contenedor', 'Contenedor'],
+  ['lugar', 'Llenado'],
   ['sae', 'SAE'],
   ['anuncio', 'Anuncio'],
   ['naviera', 'Línea Naviera'],
