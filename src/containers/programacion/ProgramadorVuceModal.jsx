@@ -338,8 +338,8 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
         <div className="d-flex flex-wrap gap-2 align-items-center mb-2">
           <Form.Control type="date" size="sm" value={fecha} onChange={(e) => setFecha(e.target.value)} style={{ width: 150 }} aria-label="Fecha" />
           <ButtonGroup size="sm">
-            <Button variant={vista === 'contenedores' ? 'primary' : 'outline-primary'} onClick={() => setVista('contenedores')}>Contenedores</Button>
-            <Button variant={vista === 'sin_contenedor' ? 'primary' : 'outline-primary'} onClick={() => setVista('sin_contenedor')}>Puerto</Button>
+            <Button style={{ width: '7.5rem' }} variant={vista === 'contenedores' ? 'primary' : 'outline-primary'} onClick={() => setVista('contenedores')}>Contenedores</Button>
+            <Button style={{ width: '7.5rem' }} variant={vista === 'sin_contenedor' ? 'primary' : 'outline-primary'} onClick={() => setVista('sin_contenedor')}>Puerto</Button>
           </ButtonGroup>
           <Button size="sm" variant="link" className="border-0 text-secondary p-1 shadow-none lh-1" onClick={cargar} disabled={cargando} title="Consultar de nuevo" aria-label="Consultar de nuevo"><FaSyncAlt size={16} /></Button>
           <div className="d-flex gap-2 ms-2">
