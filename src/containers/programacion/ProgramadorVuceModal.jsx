@@ -341,7 +341,7 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
             <Button variant={vista === 'contenedores' ? 'primary' : 'outline-primary'} onClick={() => setVista('contenedores')}>Contenedores</Button>
             <Button variant={vista === 'sin_contenedor' ? 'primary' : 'outline-primary'} onClick={() => setVista('sin_contenedor')}>Puerto</Button>
           </ButtonGroup>
-          <Button size="sm" variant="outline-secondary" onClick={cargar} disabled={cargando} title="Consultar de nuevo"><FaSyncAlt /></Button>
+          <Button size="sm" variant="link" className="border-0 text-secondary p-1 shadow-none lh-1" onClick={cargar} disabled={cargando} title="Consultar de nuevo" aria-label="Consultar de nuevo"><FaSyncAlt size={16} /></Button>
           <div className="d-flex gap-2 ms-2">
             {vista === 'contenedores' && <div className="vuce-kpi"><small>Contenedores</small><b>{totales.contenedores}</b></div>}
             {vista === 'contenedores' && <div className="vuce-kpi"><small>Peso neto (kg)</small><b>{kg(totales.neto)}</b></div>}
@@ -358,8 +358,8 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
               </Button>
             )}
             <Button size="sm" variant="success" onClick={copiar} disabled={!filasVisibles.length}><FaCopy className="me-1" />Copiar tabla</Button>
-            <Button size="sm" variant={borrador ? 'secondary' : 'outline-dark'} onClick={() => (borrador ? setBorrador(null) : abrirConfig())}>
-              <FaCog className="me-1" />Configuración
+            <Button size="sm" variant="link" className={`border-0 p-1 shadow-none lh-1 ${borrador ? 'text-primary' : 'text-secondary'}`} onClick={() => (borrador ? setBorrador(null) : abrirConfig())} title="Configuración" aria-label="Configuración">
+              <FaCog size={18} />
             </Button>
           </div>
         </div>
