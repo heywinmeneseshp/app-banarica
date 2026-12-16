@@ -26,6 +26,7 @@ const COLUMNAS = [
   ['buque', 'Buque'],
   ['booking', 'Booking'],
   ['fecha_embarque', 'Fecha embarque'],
+  ['cajas', 'Cajas'],
   ['peso_neto', 'Peso neto (kg)'],
   ['peso_bruto', 'Peso bruto (kg)'],
   ['conductor', 'Nombre del conductor'],
@@ -56,7 +57,7 @@ const valorCelda = (fila, campo) => {
   return fila[campo] ?? '';
 };
 
-const NUMERICAS = new Set(['peso_neto', 'peso_bruto']);
+const NUMERICAS = new Set(['cajas', 'peso_neto', 'peso_bruto']);
 // Texto con el que se filtra/ordena cada celda (vacio se muestra como "(Vacías)").
 const textoFiltro = (fila, campo) => String(valorCelda(fila, campo) ?? '').trim();
 const VACIAS = '(Vacías)';
@@ -239,7 +240,7 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
 
   const columnas = useMemo(() => (vista === 'contenedores'
     ? COLUMNAS
-    : [['movimiento', 'Movimiento'], ...COLUMNAS.filter(([c]) => ['sae', 'anuncio', 'naviera', 'semana', 'buque', 'booking', 'fecha_embarque', 'peso_neto', 'peso_bruto', 'conductor', 'cedula', 'placa', 'transportadora'].includes(c))]),
+    : [['movimiento', 'Movimiento'], ...COLUMNAS.filter(([c]) => ['sae', 'anuncio', 'naviera', 'semana', 'buque', 'booking', 'fecha_embarque', 'cajas', 'peso_neto', 'peso_bruto', 'conductor', 'cedula', 'placa', 'transportadora'].includes(c))]),
   [vista]);
 
   // Al cambiar de vista se limpian filtros y orden.
@@ -470,7 +471,7 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
                         }
                         if (c === 'carga_refrigerada') return <td key={c} className="text-center"><span className="badge rounded-pill text-bg-light border text-success">true</span></td>;
                         if (c === 'sellos') return <td key={c} className={f.sellos?.length ? '' : 'text-muted'}>{f.sellos?.length ? f.sellos.join(', ') : '—'}</td>;
-                        const num = c === 'peso_neto' || c === 'peso_bruto';
+                        const num = NUMERICAS.has(c);
                         return <td key={c} className={num ? 'vuce-num' : (c === 'contenedor' ? 'vuce-cont' : '')}>{valorCelda(f, c)}</td>;
                       })}
                     </tr>
