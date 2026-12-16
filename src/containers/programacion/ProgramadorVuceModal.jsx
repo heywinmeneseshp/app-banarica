@@ -42,11 +42,12 @@ const leerConfig = (res) => {
     const d = typeof res?.[0]?.detalles === 'string' ? JSON.parse(res[0].detalles) : (res?.[0]?.detalles || {});
     return {
       movimientos: Array.isArray(d.movimientos) ? d.movimientos.map(Number) : [],
+      movimientosPuerto: Array.isArray(d.movimientosPuerto) ? d.movimientosPuerto.map(Number) : [],
       productosSello: Array.isArray(d.productosSello) ? d.productosSello.map(String) : [],
       alertaUsuarios: Array.isArray(d.alertaUsuarios) ? d.alertaUsuarios.map(String) : [],
     };
   } catch {
-    return { movimientos: [], productosSello: [], alertaUsuarios: [] };
+    return { movimientos: [], movimientosPuerto: [], productosSello: [], alertaUsuarios: [] };
   }
 };
 
@@ -169,7 +170,7 @@ const PopoverPlacas = (placas) => (
 export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = [], setAlert }) {
   const [fecha, setFecha] = useState(hoy());
   const [vista, setVista] = useState('contenedores');
-  const [config, setConfig] = useState({ movimientos: [], productosSello: [], alertaUsuarios: [] });
+  const [config, setConfig] = useState({ movimientos: [], movimientosPuerto: [], productosSello: [], alertaUsuarios: [] });
   const [usuarios, setUsuarios] = useState([]);
   const [filtroUsuario, setFiltroUsuario] = useState('');
   const [borrador, setBorrador] = useState(null);
@@ -196,7 +197,7 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
     setCargando(true);
     setError('');
     try {
-      const res = await informeVuce({ fecha, vista, movimientos: config.movimientos, productosSello: config.productosSello });
+      const res = await informeVuce({ fecha, vista, movimientos: vista === 'sin_contenedor' ? config.movimientosPuerto : config.movimientos, productosSello: config.productosSello });
       setFilas(res?.filas || []);
     } catch (e) {
       setError(e.message);
@@ -338,7 +339,7 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
           <Form.Control type="date" size="sm" value={fecha} onChange={(e) => setFecha(e.target.value)} style={{ width: 150 }} aria-label="Fecha" />
           <ButtonGroup size="sm">
             <Button variant={vista === 'contenedores' ? 'primary' : 'outline-primary'} onClick={() => setVista('contenedores')}>Contenedores</Button>
-            <Button variant={vista === 'sin_contenedor' ? 'primary' : 'outline-primary'} onClick={() => setVista('sin_contenedor')}>Sin contenedor</Button>
+            <Button variant={vista === 'sin_contenedor' ? 'primary' : 'outline-primary'} onClick={() => setVista('sin_contenedor')}>Puerto</Button>
           </ButtonGroup>
           <Button size="sm" variant="outline-secondary" onClick={cargar} disabled={cargando} title="Consultar de nuevo"><FaSyncAlt /></Button>
           <div className="d-flex gap-2 ms-2">
@@ -367,15 +368,19 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
           <div className="border rounded p-3 mb-3 bg-light">
             <div className="row g-3">
               <div className="col-md-5">
-                <div className="fw-semibold small mb-2">Movimientos que se muestran <span className="text-muted fw-normal">(ninguno marcado = todos)</span></div>
-                <div style={{ maxHeight: 220, overflowY: 'auto' }}>
-                  {tiposMovimiento.filter((t) => t.activo !== false).map((t) => (
-                    <Form.Check key={t.id} id={`vuce-mov-${t.id}`} type="checkbox" className="small"
-                      label={`${t.movimiento}${t.requiere_contenedor ? '' : ' (sin contenedor)'}`}
-                      checked={borrador.movimientos.includes(Number(t.id))}
-                      onChange={() => alternar('movimientos', Number(t.id))} />
-                  ))}
-                </div>
+                {[['movimientos', 'Contenedores'], ['movimientosPuerto', 'Puerto']].map(([campo, titulo]) => (
+                  <div key={campo} className="mb-2">
+                    <div className="fw-semibold small mb-1">Movimientos en {titulo} <span className="text-muted fw-normal">(ninguno marcado = todos)</span></div>
+                    <div style={{ maxHeight: 130, overflowY: 'auto' }}>
+                      {tiposMovimiento.filter((t) => t.activo !== false).map((t) => (
+                        <Form.Check key={t.id} id={`vuce-${campo}-${t.id}`} type="checkbox" className="small"
+                          label={`${t.movimiento}${t.requiere_contenedor ? '' : ' (sin contenedor)'}`}
+                          checked={(borrador[campo] || []).includes(Number(t.id))}
+                          onChange={() => alternar(campo, Number(t.id))} />
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
               <div className="col-md-7">
                 <div className="fw-semibold small mb-2">Productos que cuentan como sellos de botella <span className="text-muted fw-normal">(ninguno marcado = todos los seriales)</span></div>
