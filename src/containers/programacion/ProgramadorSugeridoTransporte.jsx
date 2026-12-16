@@ -829,23 +829,25 @@ export default function ProgramadorSugeridoTransporte({ ubicaciones, vehiculos, 
 
   return (
     <>
-      <span className="d-inline-flex gap-2">
-        <Button variant="light" size="sm" onClick={abrirSelectorSemana}>
+      <span className="d-inline-flex align-items-center gap-2">
+        <Button variant="light" size="sm" style={{ width: '8rem', padding: '.15rem .4rem', fontSize: '.8rem', borderRadius: '.15rem' }} onClick={abrirSelectorSemana}>
           Sugerir transporte
         </Button>
         {sugeridoBorrador.length > 0 && (
           <Button
             variant="warning"
             size="sm"
+            style={{ width: '8rem', padding: '.15rem .4rem', fontSize: '.8rem', borderRadius: '.15rem' }}
+           
             title="Hay un borrador sin enviar guardado en este equipo"
             onClick={() => { onRefrescarCatalogos?.(); setShowSugeridoModal(true); }}
           >
-            Continuar borrador ({sugeridoBorrador.length})
+            Borrador ({sugeridoBorrador.length})
           </Button>
         )}
         {isSuperAdmin && (
-          <Button variant="outline-light" size="sm" onClick={abrirConfig}>
-            <FaCog className="me-1" /> Configurar movimientos
+          <Button variant="link" size="sm" className="text-white p-1 border-0 shadow-none lh-1" onClick={abrirConfig} title="Configurar movimientos" aria-label="Configurar movimientos">
+            <FaCog size={16} />
           </Button>
         )}
       </span>

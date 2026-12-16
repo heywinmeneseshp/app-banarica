@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, ButtonGroup, Form, Modal, OverlayTrigger, Popover, Spinner, Table } from 'react-bootstrap';
-import { FaCaretDown, FaCog, FaCopy, FaFilter, FaInfoCircle, FaSortAmountDown, FaSortAmountUp, FaSyncAlt, FaTimes } from 'react-icons/fa';
-import { informeVuce, usuariosAlertaVuce } from '@services/api/programaciones';
+import { FaCaretDown, FaCheckCircle, FaExclamationTriangle, FaCog, FaCopy, FaFilter, FaInfoCircle, FaSortAmountDown, FaSortAmountUp, FaSyncAlt, FaTimes } from 'react-icons/fa';
+import { informeVuce, compararCajasVuce, usuariosAlertaVuce } from '@services/api/programaciones';
 import { encontrarModulo, actualizarModulo } from '@services/api/configuracion';
 import { listarProductos } from '@services/api/productos';
 
@@ -144,7 +144,7 @@ function FiltroColumna({ campo, titulo, valores, seleccion, orden, onOrdenar, on
 }
 
 const PopoverPlacas = (placas) => (
-  <Popover style={{ maxWidth: 520 }}>
+  <Popover style={{ maxWidth: 720 }}>
     <Popover.Header as="h6" className="mb-0">Placas registradas ({placas.length})</Popover.Header>
     <Popover.Body className="p-2">
       <Table size="sm" bordered className="mb-0 small">
@@ -168,7 +168,7 @@ const PopoverPlacas = (placas) => (
   </Popover>
 );
 
-export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = [], setAlert }) {
+export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = [], setAlert, embebido = false }) {
   const [fecha, setFecha] = useState(hoy());
   const [vista, setVista] = useState('contenedores');
   const [config, setConfig] = useState({ movimientos: [], movimientosPuerto: [], productosSello: [], alertaUsuarios: [] });
@@ -194,12 +194,18 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
     return () => { cancelado = true; };
   }, [show]);
 
+  const [comparacion, setComparacion] = useState(null);
   const cargar = useCallback(async () => {
     setCargando(true);
     setError('');
     try {
-      const res = await informeVuce({ fecha, vista, movimientos: vista === 'sin_contenedor' ? config.movimientosPuerto : config.movimientos, productosSello: config.productosSello });
+      const movs = vista === 'sin_contenedor' ? config.movimientosPuerto : config.movimientos;
+      const [res, comp] = await Promise.all([
+        informeVuce({ fecha, vista, movimientos: movs, productosSello: config.productosSello }),
+        compararCajasVuce({ fecha, vista, movimientos: movs }).catch(() => null),
+      ]);
       setFilas(res?.filas || []);
+      setComparacion(comp);
     } catch (e) {
       setError(e.message);
       setFilas([]);
@@ -242,7 +248,7 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
 
   const columnas = useMemo(() => (vista === 'contenedores'
     ? COLUMNAS
-    : [['movimiento', 'Movimiento'], ...COLUMNAS.filter(([c]) => ['sae', 'anuncio', 'naviera', 'semana', 'buque', 'booking', 'fecha_embarque', 'cajas', 'peso_neto', 'peso_bruto', 'conductor', 'cedula', 'placa', 'transportadora'].includes(c))]),
+    : [['movimiento', 'Movimiento'], ...COLUMNAS.filter(([c]) => ['lugar', 'sae', 'anuncio', 'naviera', 'semana', 'buque', 'booking', 'fecha_embarque', 'cajas', 'peso_neto', 'peso_bruto', 'conductor', 'cedula', 'placa', 'transportadora'].includes(c))]),
   [vista]);
 
   // Al cambiar de vista se limpian filtros y orden.
@@ -298,15 +304,15 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
 
   // Mientras el modal esta abierto, la pagina de fondo no se desplaza (evita dos barras de scroll).
   useEffect(() => {
-    if (!show) return undefined;
+    if (!show || embebido) return undefined;
     const html = document.documentElement;
     const anterior = html.style.overflow;
     html.style.overflow = 'hidden';
     return () => { html.style.overflow = anterior; };
-  }, [show]);
+  }, [show, embebido]);
 
-  return (
-    <Modal show={show} onHide={onClose} fullscreen className="vuce-modal" dialogClassName="vuce-dialog">
+  if (!show) return null;
+  const estilos = (
       <style>{`
         .vuce-modal { overflow: hidden !important; padding: 0 !important; }
         .vuce-dialog { margin: 0 !important; width: 100% !important; max-width: 100% !important; height: 100% !important; }
@@ -326,16 +332,20 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
         .vuce-tabla tbody tr:nth-child(even) td.vuce-cont { background: #f8f9fa; }
         .vuce-tabla tbody tr.table-warning td { background: #fff3cd; }
         .vuce-caja { border: 1px solid #dee2e6; border-radius: .375rem; background: #fff; }
-        .vuce-kpi { border: 1px solid #dee2e6; border-radius: .375rem; padding: .25rem .75rem; background: #fff; line-height: 1.15; }
+        .vuce-kpi { border: 1px solid #dee2e6; border-radius: 0; padding: .25rem .75rem; background: #fff; line-height: 1.15; text-align: center; }
         .vuce-kpi small { color: #6c757d; font-size: .7rem; display: block; }
         .vuce-kpi b { font-size: .95rem; }
       `}</style>
+  );
+  const encabezado = (
       <Modal.Header closeButton closeVariant="white" className="bg-dark text-white py-2">
         <Modal.Title className="h6 mb-0">
           VUCE <span className="text-white-50 fw-normal">· {vista === 'contenedores' ? 'Contenedores' : 'Movimientos sin contenedor'} del día</span>
         </Modal.Title>
       </Modal.Header>
-      <Modal.Body className="d-flex flex-column bg-light px-3 py-2" style={{ overflow: 'hidden' }}>
+  );
+  const cuerpo = (
+      <>
         <div className="d-flex flex-wrap gap-2 align-items-center mb-2">
           <Form.Control type="date" size="sm" value={fecha} onChange={(e) => setFecha(e.target.value)} style={{ width: 150 }} aria-label="Fecha" />
           <ButtonGroup size="sm">
@@ -350,6 +360,43 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
             {vista === 'sin_contenedor' && <div className="vuce-kpi"><small>Movimientos</small><b>{filasVisibles.length}</b></div>}
             {vista === 'sin_contenedor' && <div className="vuce-kpi"><small>Peso neto (kg)</small><b>{kg(totales.neto)}</b></div>}
             {vista === 'sin_contenedor' && <div className="vuce-kpi"><small>Peso bruto (kg)</small><b>{kg(totales.bruto)}</b></div>}
+            {comparacion && (() => {
+              const t = comparacion.filas.reduce((a, f) => ({ corte: a.corte + f.corte, prog: a.prog + f.programador }), { corte: 0, prog: 0 });
+              const dif = t.prog - t.corte;
+              const conDif = comparacion.filas.some((f) => f.diferencia);
+              const n = (v) => Number(v || 0).toLocaleString('es-CO');
+              return (
+                <OverlayTrigger trigger="click" rootClose placement="bottom-start" overlay={(
+                  <Popover style={{ maxWidth: 520 }}>
+                    <Popover.Header as="div" className="small fw-semibold py-1">Cajas {comparacion.lugar}: Programación de Corte vs Programador</Popover.Header>
+                    <Popover.Body className="p-2">
+                      <Table size="sm" className="mb-0 small">
+                        <thead><tr><th>Booking</th><th>Finca</th><th>Fruta</th><th className="text-end">Corte</th><th className="text-end">Programador</th><th className="text-end">Dif.</th></tr></thead>
+                        <tbody>
+                          {comparacion.filas.map((f) => (
+                            <tr key={`${f.booking}|${f.finca}|${f.producto}`} className={f.diferencia ? 'table-danger' : ''}>
+                              <td>{f.booking || '—'}</td><td>{f.finca || '—'}</td><td>{f.producto}</td><td className="text-end">{n(f.corte)}</td><td className="text-end">{n(f.programador)}</td>
+                              <td className="text-end fw-semibold">{f.diferencia > 0 ? '+' : ''}{n(f.diferencia)}</td>
+                            </tr>
+                          ))}
+                          {!comparacion.filas.length && <tr><td colSpan={6} className="text-muted">Sin cajas este día.</td></tr>}
+                        </tbody>
+                        <tfoot><tr className="fw-semibold"><td colSpan={3}>Total</td><td className="text-end">{n(t.corte)}</td><td className="text-end">{n(t.prog)}</td><td className="text-end">{dif > 0 ? '+' : ''}{n(dif)}</td></tr></tfoot>
+                      </Table>
+                    </Popover.Body>
+                  </Popover>
+                )}>
+                  <div role="button" className={`vuce-kpi ${conDif ? 'border-danger' : ''}`} title={conDif ? 'Hay diferencias por booking, finca o fruta' : 'Sin diferencias'}>
+                    <small>Cajas corte / programador</small>
+                    <b>{n(t.corte)} / {n(t.prog)}</b>
+                    {dif !== 0 && <b className="text-danger ms-1">({dif > 0 ? '+' : ''}{n(dif)})</b>}
+                    {conDif
+                      ? <FaExclamationTriangle className="text-danger ms-2" size={14} style={{ verticalAlign: '-2px' }} />
+                      : <FaCheckCircle className="text-success ms-2" size={14} style={{ verticalAlign: '-2px' }} />}
+                  </div>
+                </OverlayTrigger>
+              );
+            })()}
             {totales.pendientes > 0 && <div className="vuce-kpi border-warning"><small>Sin Listado</small><b className="text-warning-emphasis">{totales.pendientes}</b></div>}
           </div>
           <div className="ms-auto d-flex gap-2">
@@ -492,6 +539,23 @@ export default function ProgramadorVuceModal({ show, onClose, tiposMovimiento = 
           {sinVinculo && <span className="text-warning-emphasis"><span className="d-inline-block me-1 border" style={{ width: 10, height: 10, background: '#fff3cd' }} />Sin datos del Listado: actualice pendientes o revise el Listado.</span>}
           <span><FaInfoCircle className="text-primary me-1" />Más de una placa: clic en la placa para verlas.</span>
         </div>
+      </>
+  );
+
+  if (embebido) {
+    return (
+      <div className="d-flex flex-column" style={{ height: 'calc(100vh - 170px)', minHeight: 420 }}>
+        {estilos}
+        {cuerpo}
+      </div>
+    );
+  }
+  return (
+    <Modal show={show} onHide={onClose} fullscreen className="vuce-modal" dialogClassName="vuce-dialog">
+      {estilos}
+      {encabezado}
+      <Modal.Body className="d-flex flex-column bg-light px-3 py-2" style={{ overflow: 'hidden' }}>
+        {cuerpo}
       </Modal.Body>
     </Modal>
   );

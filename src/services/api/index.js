@@ -348,6 +348,7 @@ const endPoints = {
         pagination: (page, limit) => `${API}/api/${VERSION}/programaciones/paginar?page=${page}&limit=${limit}`,
         vuce: `${API}/api/${VERSION}/programaciones/vuce`,
         vuceUsuarios: `${API}/api/${VERSION}/programaciones/vuce/usuarios`,
+        vuceComparar: `${API}/api/${VERSION}/programaciones/vuce/comparar`,
         create: `${API}/api/${VERSION}/programaciones`,
         update: (id) => `${API}/api/${VERSION}/programaciones/${id}`,
         delete: (id) => `${API}/api/${VERSION}/programaciones/${id}`,

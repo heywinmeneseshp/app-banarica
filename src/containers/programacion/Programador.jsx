@@ -22,6 +22,7 @@ import ProgramadorFilters from './ProgramadorFilters';
 import ProgramadorTable from './ProgramadorTable';
 import ProgramadorHistorialModal from './ProgramadorHistorialModal';
 import ProgramadorVuceModal from './ProgramadorVuceModal';
+import DiferenciasCorteModal from './DiferenciasCorteModal';
 import { asegurarTelefonosConductores } from '@components/shared/TelefonoConductorModal';
 import ProgramadorSugeridoTransporte from './ProgramadorSugeridoTransporte';
 import { useProgramadorCatalogos } from './hooks/useProgramadorCatalogos';
@@ -729,7 +730,7 @@ export default function Programador() {
   );
 
   // Feature hooks
-  const { syncingListado, pendingListadoSync, setPendingListadoSync, sincronizarListadoPendiente, descargarNoEncontradosListado, confirmarListadoCoincidencias, diferenciasListado, setDiferenciasListado, continuarSincronizacion } = useListadoSync({ setAlert, markProgramacionesEstadoListado });
+  const { syncingListado, pendingListadoSync, setPendingListadoSync, sincronizarListadoPendiente, descargarNoEncontradosListado, confirmarListadoCoincidencias, diferenciasListado, setDiferenciasListado, continuarSincronizacion, diferenciasCorte, setDiferenciasCorte } = useListadoSync({ setAlert, markProgramacionesEstadoListado });
 
   const { importing, updatingMass, processProgramacionRows, descargarExcel } = useProgramadorImport({
     vehiculosSinCombustible,
@@ -828,7 +829,7 @@ export default function Programador() {
               </button>
             </h5>
             <div className="d-flex align-items-center gap-2">
-            <button type="button" className="btn btn-sm btn-outline-light" onClick={() => setShowVuce(true)} title="Contenedores del día para la VUCE">
+            <button type="button" className="btn btn-sm btn-light" style={{ width: '8rem', padding: '.15rem .4rem', fontSize: '.8rem', borderRadius: '.15rem' }} onClick={() => setShowVuce(true)} title="Contenedores del día para la VUCE">
               VUCE
             </button>
             <ProgramadorSugeridoTransporte
@@ -930,7 +931,6 @@ export default function Programador() {
       />
 
       <ProgramadorAyudaModal show={showAyuda} onClose={() => setShowAyuda(false)} />
-      <ProgramadorVuceModal show={showVuce} onClose={() => setShowVuce(false)} tiposMovimiento={tiposMovimiento} setAlert={setAlert} />
 
       <ProgramadorVehiculoRecogidaModal
         show={Boolean(recogidaModal)}
@@ -1061,6 +1061,8 @@ export default function Programador() {
           onProcessRows={(parsedRows) => processProgramacionRows(parsedRows, masivoMode)}
         />
       )}
+      <ProgramadorVuceModal show={showVuce} onClose={() => setShowVuce(false)} tiposMovimiento={tiposMovimiento} setAlert={setAlert} />
+      <DiferenciasCorteModal filas={diferenciasCorte} onClose={() => setDiferenciasCorte(null)} />
     </>
   );
 }

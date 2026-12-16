@@ -113,6 +113,16 @@ const informeVuce = async (body) => {
   }
 };
 
+// Cajas del dia por fruta: Programacion de Corte vs Programador.
+const compararCajasVuce = async (body) => {
+  try {
+    const res = await axios.post(endPoints.programaciones.vuceComparar, body, authConfig());
+    return res.data;
+  } catch (error) {
+    throw new Error(getErrorMessage(error, 'Error al comparar las cajas'));
+  }
+};
+
 const usuariosAlertaVuce = async () => {
   try {
     const res = await axios.get(endPoints.programaciones.vuceUsuarios, authConfig());
@@ -124,6 +134,7 @@ const usuariosAlertaVuce = async () => {
 
 export {
   informeVuce,
+  compararCajasVuce,
   usuariosAlertaVuce,
   agregarProgramaciones,
   eliminarProgramaciones,

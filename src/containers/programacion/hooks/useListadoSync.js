@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { useCallback, useState } from 'react';
-import { paginarProgramaciones } from '@services/api/programaciones';
+import { paginarProgramaciones, compararCajasVuce } from '@services/api/programaciones';
+import { encontrarModulo } from '@services/api/configuracion';
 import { paginarListado, actualizarListadoMasivo, actualizarListado } from '@services/api/listado';
 import { listarAlmacenes } from '@services/api/almacenes';
 import { vincularContenedoresProgramacionSeriales } from '@services/api/programacionSeriales';
@@ -10,6 +11,31 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
   const [syncingListado, setSyncingListado] = useState(false);
   const [pendingListadoSync, setPendingListadoSync] = useState(null);
   const [diferenciasListado, setDiferenciasListado] = useState(null);
+  const [diferenciasCorte, setDiferenciasCorte] = useState(null);
+
+  // Compara las cajas de la Programacion de Corte con las del Programador (por booking, finca y
+  // producto) en los dias de las lineas pendientes, con los movimientos configurados en la VUCE.
+  const revisarCorte = useCallback(async (fechas = []) => {
+    const dias = [...new Set(fechas.map((f) => String(f || '').slice(0, 10)).filter(Boolean))].sort();
+    if (!dias.length) return [];
+    try {
+      let conf = {};
+      try {
+        const res = await encontrarModulo('VUCE', { syncWeeks: false });
+        conf = typeof res?.[0]?.detalles === 'string' ? JSON.parse(res[0].detalles) : (res?.[0]?.detalles || {});
+      } catch { conf = {}; }
+      // Puerto solo se revisa si tiene sus movimientos configurados (sin ellos se contarian todos los del dia).
+      const vistas = [['contenedores', conf.movimientos], ['sin_contenedor', conf.movimientosPuerto]]
+        .filter(([vista, movs]) => vista === 'contenedores' || (Array.isArray(movs) && movs.length));
+      const resultados = await Promise.all(dias.flatMap((fecha) => vistas.map(async ([vista, movs]) => {
+        const r = await compararCajasVuce({ fecha, vista, movimientos: Array.isArray(movs) ? movs : [] }).catch(() => null);
+        return (r?.filas || []).filter((x) => x.diferencia).map((x) => ({ ...x, fecha, lugar: r.lugar }));
+      })));
+      return resultados.flat();
+    } catch {
+      return []; // la revision es informativa: si falla no bloquea la actualizacion
+    }
+  }, []);
 
   const findAlmacenFromUbicacion = useCallback((ubicacionDestino, almacenesList = []) => {
     const cod = normalizeValue(ubicacionDestino?.cod);
@@ -290,6 +316,7 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
       const soloProgramacionContenedores = new Set();
       let coincidencias = 0;
       let cajasDifieren = 0;
+      const detalleCajas = [];
 
       filasDiaCompletas.forEach((item) => {
         const candidates = pool.get(normalizeValue(item.contenedor)) || [];
@@ -323,6 +350,12 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
         const listadoCajas = Number(match.cajas_unidades);
         if (Number.isFinite(progCajas) && Number.isFinite(listadoCajas) && progCajas !== listadoCajas) {
           cajasDifieren += 1;
+          detalleCajas.push({
+            contenedor: item.contenedor || match.contenedor || '',
+            booking: item.bl || item.booking || '',
+            programador: progCajas,
+            listado: listadoCajas,
+          });
         }
       });
 
@@ -334,6 +367,7 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
         programacion: filasDia.length,
         coincidencias,
         cajasDifieren,
+        detalleCajas,
         soloProgramacion: [...soloProgramacionContenedores],
         soloListado: [...soloListadoContenedores],
       });
@@ -413,6 +447,10 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
         listarAlmacenes(),
       ]);
       const { rows: payloadRows, skippedRows } = buildListadoUpdateRowsFromProgramaciones(data || [], almacenesList || []);
+      // Diferencias con la Programacion de Corte: van dentro del modal de diferencias del Listado si
+      // este se abre; si no, en su propio aviso (un solo modal a la vez).
+      const corteP = revisarCorte((data || []).map((item) => item?.fecha));
+      const avisarCorte = async () => { const c = await corteP; if (c.length) setDiferenciasCorte(c); };
 
       // Los movimientos sin contenedor no van al Listado, pero igual se marcan como actualizados
       // para que queden cerrados a la edicion como las demas lineas.
@@ -442,6 +480,7 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
             color: sinContenedorIds.length ? 'success' : 'warning',
             autoClose: true,
           });
+          await avisarCorte();
         }
         return;
       }
@@ -453,11 +492,12 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
         || skippedRows.length > 0;
 
       if (hayDiferencias) {
-        setDiferenciasListado({ payloadRows, skippedRows, porDia, totales, soloListadoRows });
+        setDiferenciasListado({ payloadRows, skippedRows, porDia, totales, soloListadoRows, corte: await corteP });
         return;
       }
 
       await ejecutarSincronizacion(payloadRows, skippedRows, soloListadoRows);
+      await avisarCorte();
     } catch (error) {
       setAlert({
         active: true,
@@ -468,7 +508,7 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
     } finally {
       setSyncingListado(false);
     }
-  }, [buildListadoUpdateRowsFromProgramaciones, computarDiferenciasPorDia, ejecutarSincronizacion, markProgramacionesEstadoListado, setAlert]);
+  }, [buildListadoUpdateRowsFromProgramaciones, computarDiferenciasPorDia, ejecutarSincronizacion, markProgramacionesEstadoListado, revisarCorte, setAlert]);
 
   const continuarSincronizacion = useCallback(async (idsAQuitarDeListado = []) => {
     const datos = diferenciasListado;
@@ -571,5 +611,7 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
     diferenciasListado,
     setDiferenciasListado,
     continuarSincronizacion,
+    diferenciasCorte,
+    setDiferenciasCorte,
   };
 }
