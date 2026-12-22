@@ -52,7 +52,7 @@ export default function VerComoModal({ show, onHide }) {
       </Modal.Header>
       <Modal.Body>
         <p className="small text-muted mb-2">
-          Verás el menú, los permisos y los almacenes de ese usuario. Las acciones se siguen haciendo con tu usuario.
+          Usarás la aplicación como ese usuario: su menú, permisos y almacenes. Las acciones que hagas quedan a su nombre. La vista dura máximo 2 horas.
         </p>
         {error && <div className="alert alert-danger py-1 px-2 small">{error}</div>}
         <Form.Control

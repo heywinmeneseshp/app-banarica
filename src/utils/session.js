@@ -138,12 +138,12 @@ const setStoredTransporters = (transporters) => {
     localStorage.setItem(TRANSPORTERS_KEY, JSON.stringify(transporters));
 };
 
-// "Ver como": el super administrador ve la aplicacion con el usuario, los almacenes y las
-// transportadoras de otro usuario (solo la vista; el token sigue siendo el suyo). Se guardan los
-// datos originales para restaurarlos al salir de esta vista.
+// "Ver como": el super administrador usa la aplicacion como otro usuario (menu, permisos, almacenes y
+// acciones, con un token de ese usuario emitido por la API). Se guardan los datos y el token originales
+// para restaurarlos al salir de esta vista.
 const getViewAs = () => (isBrowser ? parseJSON(localStorage.getItem(VIEW_AS_KEY)) : null);
 
-const startViewAs = ({ usuario, almacenes = [], transportadoras = [] }) => {
+const startViewAs = ({ usuario, almacenes = [], transportadoras = [], token }) => {
     if (!isBrowser) {
         return;
     }
@@ -153,6 +153,7 @@ const startViewAs = ({ usuario, almacenes = [], transportadoras = [] }) => {
         usuario: getStoredUser(),
         almacenes: getStoredWarehouses(),
         transportadoras: getStoredTransporters(),
+        token: getToken(),
     };
 
     localStorage.setItem(VIEW_AS_KEY, JSON.stringify({
@@ -164,6 +165,7 @@ const startViewAs = ({ usuario, almacenes = [], transportadoras = [] }) => {
     setStoredUser(usuario);
     setStoredWarehouses(sortWarehousesByName(almacenes));
     setStoredTransporters(sortTransportersByName(transportadoras));
+    if (token) persistToken(token, 1 / 12);
 };
 
 const stopViewAs = () => {
@@ -177,6 +179,7 @@ const stopViewAs = () => {
         setStoredWarehouses(actual.original.almacenes || []);
         setStoredTransporters(actual.original.transportadoras || []);
     }
+    if (actual?.original?.token) persistToken(actual.original.token);
     localStorage.removeItem(VIEW_AS_KEY);
 };
 

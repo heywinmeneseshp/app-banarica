@@ -50,3 +50,8 @@ export const EVENTO_NOVEDADES_PQR = 'pqrs-novedades';
 export const cambiarEstadoPqr = async (id, estado) => {
   try { return (await axios.put(`${endPoints.pqr}/${id}`, { estado }, auth())).data; } catch (e) { throw new Error(msg(e, 'No fue posible cambiar el estado')); }
 };
+
+// Complementar el ultimo mensaje propio mientras se espera la respuesta.
+export const complementarPqr = async (id, mensaje, archivos = []) => {
+  try { return (await axios.post(`${endPoints.pqr}/${id}/complemento`, formulario({ mensaje }, archivos), auth(false))).data; } catch (e) { throw new Error(msg(e, 'No fue posible complementar el mensaje')); }
+};

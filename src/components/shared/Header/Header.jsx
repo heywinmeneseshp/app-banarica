@@ -280,7 +280,7 @@ const Header = () => {
       {viewAs && (
         <div className="bg-warning text-dark small py-1 px-3 d-flex flex-wrap align-items-center justify-content-center gap-2">
           <span>
-            Estás viendo la aplicación como <strong>{viewAs.nombre}</strong> ({viewAs.rol}). Solo cambia lo que se muestra: las acciones se siguen haciendo con tu usuario.
+            Estás viendo la aplicación como <strong>{viewAs.nombre}</strong> ({viewAs.rol}). Las acciones que hagas quedan a nombre de este usuario.
           </span>
           <Button size="sm" variant="dark" className="py-0" onClick={salirDeVerComo}>Salir de esta vista</Button>
         </div>

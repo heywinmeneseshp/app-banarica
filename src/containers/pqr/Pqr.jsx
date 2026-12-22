@@ -1,44 +1,63 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, ButtonGroup, Form, Modal, Spinner } from 'react-bootstrap';
-import { FaPaperclip, FaPlus, FaSyncAlt, FaTimes } from 'react-icons/fa';
-import { listarPqr, verPqr, crearPqr, enviarMensajePqr, cambiarEstadoPqr, listarUsuariosPqr, cambiarCopiasPqr, EVENTO_NOVEDADES_PQR } from '@services/api/pqr';
-import Paginacion from '@components/shared/Tablas/Paginacion';
+import { FaClock, FaLock, FaPaperclip, FaPlus, FaSearch, FaSyncAlt, FaTimes, FaUserFriends } from 'react-icons/fa';
+import {
+  listarPqr, verPqr, crearPqr, enviarMensajePqr, complementarPqr, cambiarEstadoPqr, listarUsuariosPqr, cambiarCopiasPqr, EVENTO_NOVEDADES_PQR,
+} from '@services/api/pqr';
 import useAlert from '@hooks/useAlert';
 import Alertas from '@components/shared/Alertas';
 
-// PQRS: cualquier usuario envia peticiones, quejas, reclamos o sugerencias y ve las suyas.
-// Con el permiso «pqr_responder» se ven todas y se responden (estado y respuesta).
+// PQRS: cualquier usuario envia peticiones, quejas, reclamos o sugerencias y ve las suyas (y en las que esta en copia).
+// Quien la gestiona (Super administrador o permiso «pqr_responder») ve todas, responde y cambia el estado.
+// Turnos: quien la envio y los usuarios en copia esperan la respuesta de quien gestiona; mientras esperan, el autor
+// del ultimo mensaje puede complementarlo. Cerrada: nadie escribe.
 const TIPOS = ['Peticion', 'Queja', 'Reclamo', 'Sugerencia'];
 const ETIQUETA_TIPO = { Peticion: 'Petición', Queja: 'Queja', Reclamo: 'Reclamo', Sugerencia: 'Sugerencia' };
+const AYUDA_TIPO = {
+  Peticion: 'Solicitar algo: información, un cambio, un acceso.',
+  Queja: 'Inconformidad con la atención o el trato.',
+  Reclamo: 'Algo salió mal o no se cumplió.',
+  Sugerencia: 'Una idea para mejorar.',
+};
 const ESTADOS = ['Abierta', 'En proceso', 'Cerrada'];
-// Colores con texto y borde explicitos (legibles sobre fondo claro).
 const COLOR_ESTADO = {
   Abierta: { background: '#fde2e1', color: '#a61b1b', border: '1px solid #f5b5b2' },
   'En proceso': { background: '#fff3cd', color: '#7a5a00', border: '1px solid #f1d98a' },
   Cerrada: { background: '#d8f3e3', color: '#146c43', border: '1px solid #a6dcbc' },
 };
-const Estado = ({ valor }) => <span className="pqr-badge" style={COLOR_ESTADO[valor] || { background: '#e9ecef', color: '#495057' }}>{valor}</span>;
-const POR_PAGINA = 20;
+// Color Bootstrap de cada filtro de estado.
+const COLOR_BOTON = { '': 'secondary', Abierta: 'danger', 'En proceso': 'warning', Cerrada: 'success' };
 const ACEPTA = '.pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx';
+
+const fecha = (v) => (v ? new Date(v).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' }) : '');
+// Fecha relativa corta para la lista (hace 5 min, ayer, 12/12/26).
+const hace = (v) => {
+  if (!v) return '';
+  const min = Math.round((Date.now() - new Date(v).getTime()) / 60000);
+  if (min < 1) return 'ahora';
+  if (min < 60) return `hace ${min} min`;
+  if (min < 24 * 60) return `hace ${Math.round(min / 60)} h`;
+  if (min < 48 * 60) return 'ayer';
+  return new Date(v).toLocaleDateString('es-CO', { dateStyle: 'short' });
+};
+const iniciales = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
+
+const Estado = ({ valor }) => <span className="pqr-badge" style={COLOR_ESTADO[valor] || { background: '#e9ecef', color: '#495057' }}>{valor}</span>;
 
 // Selector de soportes (hasta 5, 10 MB c/u) con la lista de los elegidos.
 function Soportes({ archivos, setArchivos }) {
   return (
-    <div>
-      <label className="btn btn-sm btn-outline-secondary mb-0" style={{ borderRadius: '.15rem' }}>
-        <FaPaperclip className="me-1" />Adjuntar soportes
+    <div className="d-flex flex-wrap align-items-center gap-1">
+      <label className="btn btn-sm btn-outline-secondary mb-0" style={{ borderRadius: '.15rem' }} title="PDF, imagen, Word o Excel. Hasta 5, de 10 MB c/u.">
+        <FaPaperclip className="me-1" />Adjuntar
         <input type="file" multiple accept={ACEPTA} hidden onChange={(e) => { setArchivos([...archivos, ...Array.from(e.target.files || [])].slice(0, 5)); e.target.value = ''; }} />
       </label>
-      {archivos.length > 0 && (
-        <div className="d-flex flex-wrap gap-1 mt-1">
-          {archivos.map((a, i) => (
-            <span key={`${a.name}-${i}`} className="badge bg-light text-dark border fw-normal d-inline-flex align-items-center gap-1" style={{ fontSize: '.78rem' }}>
-              {a.name}
-              <FaTimes role="button" aria-label={`Quitar ${a.name}`} onClick={() => setArchivos(archivos.filter((_, j) => j !== i))} />
-            </span>
-          ))}
-        </div>
-      )}
+      {archivos.map((a, i) => (
+        <span key={`${a.name}-${i}`} className="pqr-chip">
+          {a.name}
+          <FaTimes role="button" aria-label={`Quitar ${a.name}`} onClick={() => setArchivos(archivos.filter((_, j) => j !== i))} />
+        </span>
+      ))}
     </div>
   );
 }
@@ -46,9 +65,9 @@ function Soportes({ archivos, setArchivos }) {
 function Adjuntos({ lista }) {
   if (!lista?.length) return null;
   return (
-    <div className="d-flex flex-wrap gap-1 mt-1">
+    <div className="d-flex flex-wrap gap-1 mt-2">
       {lista.map((a) => (
-        <a key={a.id} href={a.url} target="_blank" rel="noreferrer" className="badge bg-white text-primary border fw-normal text-decoration-none d-inline-flex align-items-center gap-1" style={{ fontSize: '.78rem' }}>
+        <a key={a.id} href={a.url} target="_blank" rel="noreferrer" className="pqr-chip pqr-chip-link">
           <FaPaperclip size={10} />{a.nombre}
         </a>
       ))}
@@ -57,7 +76,8 @@ function Adjuntos({ lista }) {
 }
 
 // Usuarios en copia: se buscan en un datalist y se muestran como etiquetas.
-function Copias({ usuarios, valor, onChange, editable = true }) {
+// fijos: usuarios que ya no se pueden quitar (hubo un mensaje despues de ponerlos en copia; quien gestiona si puede).
+function Copias({ usuarios, valor, onChange, editable = true, fijos = [] }) {
   const [texto, setTexto] = useState('');
   const etiqueta = (u) => (u.nombre ? `${u.nombre} (${u.username})` : u.username);
   const nombre = (username) => { const u = usuarios.find((x) => x.username === username); return u ? (u.nombre || u.username) : username; };
@@ -69,31 +89,50 @@ function Copias({ usuarios, valor, onChange, editable = true }) {
   };
   return (
     <div>
+      {valor.length > 0 && (
+        <div className="d-flex flex-wrap gap-1 mb-1">
+          {valor.map((username) => (
+            <span key={username} className="pqr-chip">
+              {nombre(username)}
+              {editable && !fijos.includes(username) && <FaTimes role="button" aria-label={`Quitar ${username}`} onClick={() => onChange(valor.filter((x) => x !== username))} />}
+            </span>
+          ))}
+        </div>
+      )}
       {editable && (
         <>
-          <Form.Control size="sm" list="pqr-usuarios" placeholder="Buscar usuario para poner en copia…" value={texto}
+          <Form.Control size="sm" list="pqr-usuarios" placeholder="Buscar usuario…" value={texto}
             onChange={(e) => { setTexto(e.target.value); if (usuarios.some((x) => etiqueta(x) === e.target.value)) agregar(e.target.value); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); agregar(texto); } }} aria-label="Usuario en copia" />
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); agregar(texto); } }} aria-label="Agregar usuario en copia" />
           <datalist id="pqr-usuarios">
             {usuarios.filter((u) => !valor.includes(u.username)).map((u) => <option key={u.username} value={etiqueta(u)} />)}
           </datalist>
         </>
       )}
-      {valor.length > 0 && (
-        <div className="d-flex flex-wrap gap-1 mt-1">
-          {valor.map((username) => (
-            <span key={username} className="badge bg-light text-dark border fw-normal d-inline-flex align-items-center gap-1" style={{ fontSize: '.78rem', borderRadius: '.15rem' }}>
-              {nombre(username)}
-              {editable && <FaTimes role="button" aria-label={`Quitar ${username}`} onClick={() => onChange(valor.filter((x) => x !== username))} />}
-            </span>
-          ))}
-        </div>
-      )}
+      {!editable && !valor.length && <div className="small text-muted">Nadie</div>}
     </div>
   );
 }
 
-const fecha = (v) => (v ? new Date(v).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' }) : '');
+// Un evento del historial: linea de tiempo vertical, con el color del lado (solicitante azul, gestion verde).
+function Evento({ nombre, rol, fechaTxt, texto, adjuntos, gestion }) {
+  return (
+    <div className="pqr-ev">
+      <div className={`pqr-avatar ${gestion ? 'pqr-avatar-g' : ''}`} aria-hidden="true">{iniciales(nombre)}</div>
+      <div className={`pqr-ev-caja ${gestion ? 'pqr-ev-g' : ''}`}>
+        <div className="pqr-ev-cab">
+          <span className="fw-semibold text-dark">{nombre}</span>
+          {rol && <span className={`pqr-rol ${gestion ? 'pqr-rol-g' : ''}`}>{rol}</span>}
+          <span className="ms-auto">{fechaTxt}</span>
+        </div>
+        <div className="pqr-ev-cuerpo">
+          {texto && <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{texto}</div>}
+          <Adjuntos lista={adjuntos} />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function Pqr() {
   const { alert, setAlert, toogleAlert } = useAlert();
@@ -102,38 +141,55 @@ export default function Pqr() {
   const [vista, setVista] = useState('todas');
   const [estado, setEstado] = useState('');
   const [tipo, setTipo] = useState('');
-  const [pagina, setPagina] = useState(1);
+  const [buscar, setBuscar] = useState('');
   const [nueva, setNueva] = useState(null);
   const [detalle, setDetalle] = useState(null);
   const [archivos, setArchivos] = useState([]);
   const [mensaje, setMensaje] = useState('');
+  const [complementando, setComplementando] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
   const [usuarios, setUsuarios] = useState([]);
+  const finConversacion = useRef(null);
+
   useEffect(() => { listarUsuariosPqr().then(setUsuarios).catch(() => setUsuarios([])); }, []);
   const avisarMenu = () => window.dispatchEvent(new Event(EVENTO_NOVEDADES_PQR));
+  const avisar = (texto, color = 'success') => setAlert?.({ active: true, mensaje: texto, color, autoClose: true });
 
-  const avisar = (mensaje, color = 'success') => setAlert?.({ active: true, mensaje, color, autoClose: true });
-
+  // Estado y busqueda se filtran en pantalla para mostrar los conteos de cada estado.
   const cargar = useCallback(async () => {
     setCargando(true);
     try {
-      setDatos(await listarPqr({ todas: vista === 'todas', estado, tipo }));
+      setDatos(await listarPqr({ todas: vista === 'todas', tipo }));
     } catch (e) {
       setAlert?.({ active: true, mensaje: e.message, color: 'danger', autoClose: true });
     } finally {
       setCargando(false);
     }
-  }, [vista, estado, tipo, setAlert]);
+  }, [vista, tipo, setAlert]);
 
   useEffect(() => { cargar(); }, [cargar]);
-  useEffect(() => { setPagina(1); }, [vista, estado, tipo]);
 
   const gestor = datos.puedeResponder;
-  const filas = useMemo(() => datos.filas || [], [datos]);
-  const visibles = useMemo(() => filas.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA), [filas, pagina]);
+  const todas = useMemo(() => datos.filas || [], [datos]);
+  const conteo = useMemo(() => {
+    const c = { '': todas.length, nuevas: 0 };
+    ESTADOS.forEach((e) => { c[e] = 0; });
+    todas.forEach((f) => { c[f.estado] = (c[f.estado] || 0) + 1; if (Number(f.nueva) > 0) c.nuevas += 1; });
+    return c;
+  }, [todas]);
+  const filas = useMemo(() => {
+    const t = buscar.trim().toLowerCase();
+    return todas.filter((f) => (!estado || f.estado === estado)
+      && (!t || `#${f.id} ${f.asunto} ${f.nombre || ''} ${f.username}`.toLowerCase().includes(t)));
+  }, [todas, estado, buscar]);
+
+  useEffect(() => { finConversacion.current?.scrollIntoView({ block: 'end' }); }, [detalle?.id, detalle?.mensajes?.length]);
+
+  const abrirNueva = () => { setError(''); setArchivos([]); setNueva({ tipo: '', asunto: '', descripcion: '', copias: [] }); };
 
   const enviar = async () => {
+    if (!nueva.tipo) { setError('Elija el tipo.'); return; }
     if (!nueva.asunto.trim() || !nueva.descripcion.trim()) { setError('Escriba el asunto y la descripción.'); return; }
     setGuardando(true);
     try {
@@ -149,20 +205,21 @@ export default function Pqr() {
     }
   };
 
+  const refrescarDetalle = async (id) => { setDetalle(await verPqr(id)); avisarMenu(); cargar(); };
+
   const abrir = async (id) => {
-    setError(''); setMensaje(''); setArchivos([]);
-    try { setDetalle(await verPqr(id)); avisarMenu(); cargar(); } catch (e) { setAlert?.({ active: true, mensaje: e.message, color: 'danger', autoClose: true }); }
+    setError(''); setMensaje(''); setArchivos([]); setComplementando(false);
+    try { await refrescarDetalle(id); } catch (e) { setAlert?.({ active: true, mensaje: e.message, color: 'danger', autoClose: true }); }
   };
 
   const responder = async () => {
-    if (!mensaje.trim() && !archivos.length) { setError('Escriba un mensaje o adjunte un soporte.'); return; }
+    if (!mensaje.trim() && !archivos.length) { setError(complementando ? 'Escriba el complemento o adjunte un soporte.' : 'Escriba un mensaje o adjunte un soporte.'); return; }
     setGuardando(true);
     try {
-      await enviarMensajePqr(detalle.id, mensaje, archivos);
-      avisarMenu();
-      setMensaje(''); setArchivos([]); setError('');
-      setDetalle(await verPqr(detalle.id));
-      cargar();
+      if (complementando) await complementarPqr(detalle.id, mensaje, archivos);
+      else await enviarMensajePqr(detalle.id, mensaje, archivos);
+      setMensaje(''); setArchivos([]); setError(''); setComplementando(false);
+      await refrescarDetalle(detalle.id);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -180,212 +237,294 @@ export default function Pqr() {
   };
 
   const cambiarEstado = async (estadoNuevo) => {
+    if (estadoNuevo === detalle.estado) return;
     try {
       await cambiarEstadoPqr(detalle.id, estadoNuevo);
-      setDetalle(await verPqr(detalle.id));
-      cargar();
+      await refrescarDetalle(detalle.id);
     } catch (e) {
       setError(e.message);
     }
+  };
+
+  // Rol visible de cada autor en la conversacion.
+  const rolDe = (m) => (m.gestor ? 'Gestión' : m.copia ? 'En copia' : 'Solicitante');
+
+  // Pie del detalle segun el turno.
+  const pie = () => {
+    if (!detalle) return null;
+    if (detalle.estado === 'Cerrada') {
+      return (
+        <div className="pqr-aviso"><FaLock className="me-2" />
+          La PQRS está cerrada.{detalle.puedeResponder ? ' Para volver a escribir, cámbiela a «En proceso».' : ''}
+        </div>
+      );
+    }
+    const caja = (placeholder, boton) => (
+      <div className="pqr-composer">
+        <Form.Control as="textarea" rows={3} maxLength={5000} placeholder={placeholder} value={mensaje}
+          onChange={(e) => setMensaje(e.target.value)} aria-label="Mensaje"
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) responder(); }} />
+        <div className="d-flex flex-wrap align-items-center gap-2 mt-2">
+          <div className="me-auto"><Soportes archivos={archivos} setArchivos={setArchivos} /></div>
+          {complementando && <Button size="sm" variant="outline-secondary" style={{ borderRadius: '.15rem' }} onClick={() => { setComplementando(false); setMensaje(''); setArchivos([]); }}>Cancelar</Button>}
+          <Button size="sm" variant="success" style={{ borderRadius: '.15rem', minWidth: '6.5rem' }} onClick={responder} disabled={guardando} title="Ctrl + Enter">
+            {guardando ? 'Enviando…' : boton}
+          </Button>
+        </div>
+      </div>
+    );
+    if (detalle.puedeEscribir) return caja(detalle.puedeResponder ? 'Escriba la respuesta…' : 'Escriba un mensaje…', 'Enviar');
+    if (complementando) return caja('Lo que escriba se agrega a su último mensaje…', 'Agregar');
+    return (
+      <div className="pqr-aviso d-flex flex-wrap align-items-center gap-2">
+        <span className="me-auto"><FaClock className="me-2" />Esperando la respuesta de quien gestiona la PQRS.</span>
+        {detalle.puedeComplementar && (
+          <Button size="sm" variant="outline-primary" style={{ borderRadius: '.15rem' }} onClick={() => { setComplementando(true); setError(''); }}>
+            Complementar mi último mensaje
+          </Button>
+        )}
+      </div>
+    );
+  };
+
+  const filaLista = (p) => {
+    const conNovedad = Number(p.nueva) > 0;
+    const activa = detalle?.id === p.id;
+    return (
+      <div key={p.id} role="button" tabIndex={0} aria-current={activa || undefined}
+        className={`pqr-item${conNovedad ? ' pqr-nueva' : ''}${activa ? ' activa' : ''}`}
+        onClick={() => abrir(p.id)} onKeyDown={(e) => { if (e.key === 'Enter') abrir(p.id); }}>
+        <div className="d-flex align-items-center gap-2 pqr-sub">
+          <span>#{p.id}</span><span>·</span><span>{ETIQUETA_TIPO[p.tipo] || p.tipo}</span>
+          <span className="ms-auto" title={fecha(p.updatedAt || p.createdAt)}>{hace(p.updatedAt || p.createdAt)}</span>
+        </div>
+        <div className="pqr-asunto text-truncate my-1">{conNovedad && <span className="pqr-punto me-1" />}{p.asunto}</div>
+        <div className="d-flex align-items-center gap-2">
+          <span className="pqr-sub text-truncate me-auto">{p.nombre || p.username}{Number(p.adjuntos) > 0 && <> · <FaPaperclip size={9} /> {p.adjuntos}</>}</span>
+          <Estado valor={p.estado} />
+        </div>
+      </div>
+    );
   };
 
   return (
     <div className="container-xl py-3">
       <Alertas alert={alert} handleClose={toogleAlert} />
       <style>{`
-        .pqr-tabla { border: 1px solid #dee2e6; background: #fff; }
-        .pqr-fila { display: grid; grid-template-columns: 4.2rem 6.5rem minmax(0, 1fr) 11rem 6.5rem 7.5rem; align-items: center; gap: .75rem;
-          padding: .5rem .75rem; border-top: 1px solid #eef0f2; cursor: pointer; font-size: .875rem; }
-        .pqr-fila:first-child { border-top: 0; }
-        .pqr-fila:hover { background: #f5f9ff; }
-        .pqr-fila.pqr-nueva { background: #fffaf0; }
-        .pqr-fila.pqr-nueva .pqr-asunto { font-weight: 700; }
-        .pqr-cab { display: grid; grid-template-columns: 4.2rem 6.5rem minmax(0, 1fr) 11rem 6.5rem 7.5rem; gap: .75rem;
-          padding: .4rem .75rem; background: #f8f9fa; border-bottom: 1px solid #dee2e6; font-size: .72rem; font-weight: 600; color: #6c757d; text-transform: uppercase; letter-spacing: .02em; }
-        .pqr-sub { font-size: .75rem; color: #6c757d; }
-        .pqr-badge { display: inline-block; font-size: .72rem; font-weight: 600; border-radius: .15rem; padding: .15rem .45rem; white-space: nowrap; }
+        .pqr-sub { font-size: .8rem; color: #6c757d; }
+        .pqr-badge { display: inline-block; font-size: .76rem; font-weight: 600; border-radius: .15rem; padding: .2rem .55rem; white-space: nowrap; }
         .pqr-tipo { background: #eef1f4; color: #3d4752; border: 1px solid #dde2e7; }
-        .pqr-punto { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: #dc3545; }
-        @media (max-width: 768px) {
-          .pqr-cab { display: none; }
-          .pqr-fila { grid-template-columns: 1fr auto; gap: .25rem .5rem; }
-          .pqr-fila .pqr-col-ocultable { display: none; }
+        .pqr-chip { display: inline-flex; align-items: center; gap: .35rem; font-size: .82rem; padding: .25rem .55rem; border: 1px solid #dee2e6; border-radius: .15rem; background: #f8f9fa; color: #212529; max-width: 100%; }
+        .pqr-chip svg[role=button] { color: #6c757d; }
+        .pqr-chip-link { background: #fff; color: #0d6efd; text-decoration: none; }
+        .pqr-chip-link:hover { background: #f0f6ff; }
+        .pqr-punto { display: inline-block; width: .45rem; height: .45rem; border-radius: 50%; background: #dc3545; vertical-align: middle; }
+        .pqr-seg .btn { font-size: .85rem; padding-top: .3rem; padding-bottom: .3rem; }
+        .pqr-seg .btn.pqr-sel { background: #fff; font-weight: 600; }
+        .pqr-seg .pqr-n { margin-left: .3rem; font-size: .7rem; opacity: .75; }
+        .pqr-buscar { position: relative; }
+        .pqr-buscar svg { position: absolute; left: .55rem; top: 50%; transform: translateY(-50%); color: #adb5bd; }
+        .pqr-buscar input { padding-left: 1.8rem; }
+        .pqr-tipos { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+        .pqr-tipo-op { text-align: left; border: 1px solid #dee2e6; background: #fff; padding: .7rem .85rem; border-radius: .15rem; }
+        .pqr-tipo-op:hover { border-color: #9ec5fe; }
+        .pqr-tipo-op.activo { border-color: #0d6efd; background: #f0f6ff; box-shadow: inset 0 0 0 1px #0d6efd; }
+        .pqr-tipo-op .t { font-weight: 600; font-size: .95rem; }
+        .pqr-tipo-op .d { font-size: .8rem; color: #6c757d; }
+
+        /* Bandeja: lista a la izquierda, PQRS abierta a la derecha (sin ventana emergente). */
+        .pqr-bandeja { display: grid; grid-template-columns: 25rem minmax(0, 1fr); border: 1px solid #dee2e6; background: #fff; height: calc(100vh - 220px); min-height: 30rem; }
+        .pqr-izq { display: flex; flex-direction: column; border-right: 1px solid #dee2e6; min-height: 0; }
+        .pqr-izq-cab { padding: .9rem; border-bottom: 1px solid #dee2e6; display: flex; flex-direction: column; gap: .65rem; }
+        .pqr-lista { flex: 1; overflow-y: auto; }
+        .pqr-item { padding: .9rem 1rem; border-bottom: 1px solid #eef0f2; border-left: 3px solid transparent; cursor: pointer; font-size: .92rem; }
+        .pqr-item:hover, .pqr-item:focus-visible { background: #f5f9ff; outline: none; }
+        .pqr-item.activa { background: #eaf2ff; border-left-color: #0d6efd; }
+        .pqr-item.pqr-nueva .pqr-asunto { font-weight: 700; }
+        .pqr-asunto { font-weight: 500; color: #212529; }
+        .pqr-der { display: flex; flex-direction: column; min-height: 0; }
+        .pqr-vacio { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #6c757d; font-size: .95rem; padding: 2rem; text-align: center; }
+        .pqr-cabecera { padding: 1.2rem 1.5rem; border-bottom: 1px solid #dee2e6; }
+        .pqr-cabecera h5 { font-size: 1.25rem; font-weight: 600; margin: 0; }
+        .pqr-meta { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin-top: .75rem; font-size: .88rem; color: #495057; align-items: center; }
+        .pqr-meta .k { color: #6c757d; margin-right: .3rem; }
+        .pqr-hilo { flex: 1; overflow-y: auto; padding: 1.5rem; background: #fafbfc; position: relative; }
+        .pqr-ev { display: flex; gap: .9rem; position: relative; padding-bottom: 1.25rem; }
+        .pqr-ev:not(:last-child)::before { content: ''; position: absolute; left: 1.15rem; top: 2.5rem; bottom: 0; width: 2px; background: #e9ecef; }
+        .pqr-avatar { flex: 0 0 2.4rem; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: #dbe7ff; color: #1d4ed8; font-size: .8rem; font-weight: 700; display: flex; align-items: center; justify-content: center; position: relative; z-index: 1; }
+        .pqr-avatar-g { background: #d8f3e3; color: #146c43; }
+        .pqr-ev-caja { flex: 1; min-width: 0; border: 1px solid #e3e6ea; border-radius: .15rem; background: #fff; }
+        .pqr-ev-g { border-color: #cfead9; }
+        .pqr-ev-cab { display: flex; align-items: center; gap: .6rem; padding: .55rem .9rem; background: #f8f9fa; border-bottom: 1px solid #eef0f2; font-size: .82rem; color: #6c757d; }
+        .pqr-ev-g .pqr-ev-cab { background: #f3fbf6; border-bottom-color: #e1f3e8; }
+        .pqr-ev-cuerpo { padding: .85rem .9rem; font-size: .95rem; line-height: 1.5; }
+        .pqr-rol { font-size: .74rem; padding: .05rem .45rem; border: 1px solid #c9dafc; color: #1d4ed8; border-radius: .15rem; }
+        .pqr-rol-g { border-color: #a6dcbc; color: #146c43; }
+        .pqr-composer { border-top: 1px solid #dee2e6; padding: 1rem 1.5rem; background: #fff; }
+        .pqr-aviso { border-top: 1px solid #dee2e6; padding: 1rem 1.5rem; font-size: .92rem; color: #495057; background: #fafbfc; }
+        .pqr-volver { display: none; }
+        @media (max-width: 900px) {
+          .pqr-bandeja { grid-template-columns: 1fr; height: auto; }
+          .pqr-bandeja.con-detalle .pqr-izq { display: none; }
+          .pqr-bandeja:not(.con-detalle) .pqr-der { display: none; }
+          .pqr-izq { border-right: 0; }
+          .pqr-lista, .pqr-hilo { max-height: none; overflow: visible; }
+          .pqr-volver { display: inline-block; }
         }
       `}</style>
 
       <div className="d-flex flex-wrap align-items-end gap-2">
-        <h2 className="mb-1 me-auto">PQRS</h2>
-        <Button size="sm" variant="success" style={{ borderRadius: '.15rem' }} onClick={() => { setError(''); setArchivos([]); setNueva({ tipo: 'Peticion', asunto: '', descripcion: '', copias: [] }); }}>
+        <div className="me-auto">
+          <h2 className="mb-0">PQRS</h2>
+          <div className="small text-muted">Peticiones, quejas, reclamos y sugerencias</div>
+        </div>
+        <Button size="sm" variant="success" style={{ borderRadius: '.15rem' }} onClick={abrirNueva}>
           <FaPlus className="me-1" />Nueva PQRS
         </Button>
       </div>
-      <div className="line"></div>
+      <div className="line mb-3"></div>
 
-      <div className="d-flex flex-wrap align-items-end gap-2 mt-2 mb-2">
-        {gestor && (
-          <div>
-            <div className="small mb-0">Ver</div>
-            <ButtonGroup size="sm">
-              <Button style={{ width: '6.5rem' }} variant={vista === 'todas' ? 'primary' : 'outline-primary'} onClick={() => setVista('todas')}>Todas</Button>
-              <Button style={{ width: '6.5rem' }} variant={vista === 'mias' ? 'primary' : 'outline-primary'} onClick={() => setVista('mias')}>Mis PQRS</Button>
+      <div className={`pqr-bandeja${detalle ? ' con-detalle' : ''}`}>
+        {/* Lista */}
+        <div className="pqr-izq">
+          <div className="pqr-izq-cab">
+            <div className="d-flex gap-2">
+              <div className="pqr-buscar flex-grow-1">
+                <FaSearch size={12} />
+                <Form.Control placeholder="Buscar N°, asunto o persona" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
+              </div>
+              <Button size="sm" variant="link" className="border-0 text-secondary p-1 shadow-none lh-1" onClick={cargar} disabled={cargando} title="Actualizar" aria-label="Actualizar">
+                <FaSyncAlt size={13} />
+              </Button>
+            </div>
+            <ButtonGroup size="sm" className="pqr-seg w-100" aria-label="Estado">
+              {['', ...ESTADOS].map((e) => (
+                <Button key={e || 'todas'} variant={`${estado === e ? 'outline-' : ''}${COLOR_BOTON[e]}`} className={estado === e ? 'pqr-sel' : ''} onClick={() => setEstado(e)}>
+                  {e || 'Todas'}<span className="pqr-n">{conteo[e] || 0}</span>
+                </Button>
+              ))}
             </ButtonGroup>
+            <div className="d-flex gap-2">
+              <Form.Select size="sm" value={tipo} onChange={(e) => setTipo(e.target.value)} aria-label="Tipo">
+                <option value="">Todos los tipos</option>
+                {TIPOS.map((x) => <option key={x} value={x}>{ETIQUETA_TIPO[x]}</option>)}
+              </Form.Select>
+              {gestor && (
+                <Form.Select size="sm" value={vista} onChange={(e) => setVista(e.target.value)} aria-label="Ver">
+                  <option value="todas">De todos</option>
+                  <option value="mias">Mis PQRS</option>
+                </Form.Select>
+              )}
+            </div>
+            {conteo.nuevas > 0 && (
+              <div className="pqr-sub"><span className="pqr-punto me-1" />{conteo.nuevas === 1 ? '1 con novedades sin ver' : `${conteo.nuevas} con novedades sin ver`}</div>
+            )}
           </div>
-        )}
-        <div>
-          <Form.Label htmlFor="pqr-f-estado" className="small mb-0">Estado</Form.Label>
-          <Form.Select id="pqr-f-estado" size="sm" style={{ width: 150 }} value={estado} onChange={(e) => setEstado(e.target.value)}>
-            <option value="">Todos</option>
-            {ESTADOS.map((x) => <option key={x} value={x}>{x}</option>)}
-          </Form.Select>
+          <div className="pqr-lista">
+            {cargando ? (
+              <div className="text-center py-5"><Spinner animation="border" size="sm" /></div>
+            ) : !filas.length ? (
+              <div className="pqr-vacio">
+                {todas.length ? 'Ninguna PQRS coincide con el filtro.' : 'Aún no hay PQRS.'}
+              </div>
+            ) : filas.map(filaLista)}
+          </div>
         </div>
-        <div>
-          <Form.Label htmlFor="pqr-f-tipo" className="small mb-0">Tipo</Form.Label>
-          <Form.Select id="pqr-f-tipo" size="sm" style={{ width: 150 }} value={tipo} onChange={(e) => setTipo(e.target.value)}>
-            <option value="">Todos</option>
-            {TIPOS.map((x) => <option key={x} value={x}>{ETIQUETA_TIPO[x]}</option>)}
-          </Form.Select>
+
+        {/* PQRS abierta */}
+        <div className="pqr-der">
+          {!detalle ? (
+            <div className="pqr-vacio">
+              <div className="fw-semibold text-dark mb-1">Seleccione una PQRS</div>
+              <div className="mb-3">Elija una de la lista para ver la conversación, o envíe una nueva.</div>
+              <Button size="sm" variant="outline-success" style={{ borderRadius: '.15rem' }} onClick={abrirNueva}><FaPlus className="me-1" />Nueva PQRS</Button>
+            </div>
+          ) : (
+            <>
+              <div className="pqr-cabecera">
+                <Button size="sm" variant="link" className="pqr-volver p-0 mb-2 text-decoration-none" onClick={() => setDetalle(null)}>&larr; Volver a la lista</Button>
+                <div className="d-flex align-items-start gap-2">
+                  <h5 className="me-auto">{detalle.asunto}</h5>
+                  {detalle.puedeResponder ? (
+                    <Form.Select size="sm" style={{ width: 140 }} value={detalle.estado} onChange={(e) => cambiarEstado(e.target.value)} aria-label="Cambiar estado">
+                      {ESTADOS.map((x) => <option key={x} value={x}>{x}</option>)}
+                    </Form.Select>
+                  ) : <Estado valor={detalle.estado} />}
+                  <Button size="sm" variant="link" className="text-secondary p-1 lh-1" onClick={() => setDetalle(null)} title="Cerrar" aria-label="Cerrar"><FaTimes /></Button>
+                </div>
+                <div className="pqr-meta">
+                  <span><span className="k">N°</span>{detalle.id}</span>
+                  <span><span className="pqr-badge pqr-tipo">{ETIQUETA_TIPO[detalle.tipo] || detalle.tipo}</span></span>
+                  <span><span className="k">Solicitante</span>{detalle.nombre || detalle.username}</span>
+                  <span><span className="k">Creada</span>{fecha(detalle.createdAt)}</span>
+                </div>
+                <div className="d-flex align-items-start gap-2 mt-2" style={{ fontSize: '.8rem' }}>
+                  <span className="text-muted pt-1" style={{ whiteSpace: 'nowrap' }}><FaUserFriends className="me-1" />En copia</span>
+                  <div className="flex-grow-1" style={{ maxWidth: 420 }}>
+                    <Copias usuarios={usuarios} valor={(detalle.copias || []).map((c) => c.username)} onChange={guardarCopias} editable={detalle.puedeCopiar}
+                      fijos={detalle.puedeQuitarCopias ? [] : (detalle.copias || []).filter((c) => Number(c.fija)).map((c) => c.username)} />
+                  </div>
+                </div>
+              </div>
+              <div className="pqr-hilo">
+                <Evento nombre={detalle.nombre || detalle.username} rol="Solicitante" fechaTxt={fecha(detalle.createdAt)}
+                  texto={detalle.descripcion} adjuntos={detalle.adjuntos.filter((a) => !a.mensaje_id)} />
+                {detalle.mensajes.map((m) => (
+                  <Evento key={m.id} nombre={m.nombre || m.username} rol={rolDe(m)} fechaTxt={fecha(m.createdAt)} gestion={m.gestor}
+                    texto={m.mensaje} adjuntos={detalle.adjuntos.filter((a) => a.mensaje_id === m.id)} />
+                ))}
+                <div ref={finConversacion} />
+              </div>
+              {error && <div className="small text-danger px-3 py-1">{error}</div>}
+              {pie()}
+            </>
+          )}
         </div>
-        <Button size="sm" variant="link" className="border-0 text-secondary p-1 mb-1 shadow-none lh-1" onClick={cargar} disabled={cargando} title="Actualizar" aria-label="Actualizar">
-          <FaSyncAlt size={15} />
-        </Button>
-        <span className="small text-muted ms-auto mb-1">
-          {filas.length} PQRS{filas.some((f) => Number(f.nueva) > 0) && <> · {filas.filter((f) => Number(f.nueva) > 0).length} con novedades</>}
-        </span>
       </div>
 
-      {cargando ? (
-        <div className="text-center py-5 pqr-tabla"><Spinner animation="border" size="sm" /></div>
-      ) : !filas.length ? (
-        <div className="text-center text-muted py-5 pqr-tabla">No hay PQRS.</div>
-      ) : (
-        <>
-          <div className="pqr-tabla">
-            <div className="pqr-cab">
-              <span>N°</span><span>Tipo</span><span>Asunto</span><span>Solicitante</span><span>Estado</span><span>Actividad</span>
-            </div>
-            {visibles.map((p) => {
-              const nueva = Number(p.nueva) > 0;
-              return (
-                <div key={p.id} role="button" tabIndex={0} className={`pqr-fila${nueva ? ' pqr-nueva' : ''}`}
-                  title={nueva ? 'Tiene novedades sin ver' : undefined}
-                  onClick={() => abrir(p.id)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') abrir(p.id); }}>
-                  <span className="text-muted pqr-col-ocultable d-inline-flex align-items-center gap-1">
-                    {nueva && <span className="pqr-punto" aria-label="Novedades sin ver" />}#{p.id}
-                  </span>
-                  <span className="pqr-col-ocultable"><span className="pqr-badge pqr-tipo">{ETIQUETA_TIPO[p.tipo] || p.tipo}</span></span>
-                  <div className="text-truncate">
-                    <div className="pqr-asunto text-truncate">{p.asunto}</div>
-                    <div className="pqr-sub text-truncate">
-                      {p.respondido_por ? `Respondida por ${p.respondido_nombre || p.respondido_por}` : 'Sin respuesta'}
-                      {Number(p.mensajes) > 0 && <> · {p.mensajes} {Number(p.mensajes) === 1 ? 'mensaje' : 'mensajes'}</>}
-                      {Number(p.adjuntos) > 0 && <> · <FaPaperclip size={10} /> {p.adjuntos}</>}
-                    </div>
-                  </div>
-                  <span className="text-truncate pqr-col-ocultable">{p.nombre || p.username}</span>
-                  <span><Estado valor={p.estado} /></span>
-                  <span className="pqr-sub pqr-col-ocultable">{fecha(p.updatedAt || p.createdAt)}</span>
-                </div>
-              );
-            })}
-          </div>
-          <div className="mt-2"><Paginacion setPagination={setPagina} pagination={pagina} total={filas.length} limit={POR_PAGINA} /></div>
-        </>
-      )}
-
-      <Modal show={Boolean(nueva)} onHide={() => setNueva(null)} centered>
+      {/* Nueva PQRS */}
+      <Modal show={Boolean(nueva)} onHide={() => setNueva(null)} centered size="lg">
         <Modal.Header closeButton closeVariant="white" className="bg-dark text-white py-2">
           <Modal.Title className="h6 mb-0">Nueva PQRS</Modal.Title>
         </Modal.Header>
         {nueva && (
           <Modal.Body>
+            <div className="small fw-semibold mb-1">1. ¿Qué tipo es?</div>
+            <div className="pqr-tipos mb-3" role="radiogroup" aria-label="Tipo">
+              {TIPOS.map((x) => (
+                <button key={x} type="button" role="radio" aria-checked={nueva.tipo === x}
+                  className={`pqr-tipo-op${nueva.tipo === x ? ' activo' : ''}`} onClick={() => setNueva({ ...nueva, tipo: x })}>
+                  <div className="t">{ETIQUETA_TIPO[x]}</div>
+                  <div className="d">{AYUDA_TIPO[x]}</div>
+                </button>
+              ))}
+            </div>
+            <div className="small fw-semibold mb-1">2. Cuéntenos</div>
             <Form.Group className="mb-2">
-              <Form.Label htmlFor="pqr-tipo" className="small mb-1">Tipo</Form.Label>
-              <Form.Select id="pqr-tipo" size="sm" value={nueva.tipo} onChange={(e) => setNueva({ ...nueva, tipo: e.target.value })}>
-                {TIPOS.map((x) => <option key={x} value={x}>{ETIQUETA_TIPO[x]}</option>)}
-              </Form.Select>
+              <Form.Label htmlFor="pqr-asunto" className="small mb-0 text-muted">Asunto</Form.Label>
+              <Form.Control id="pqr-asunto" size="sm" maxLength={150} placeholder="Resumen en una línea" value={nueva.asunto} onChange={(e) => setNueva({ ...nueva, asunto: e.target.value })} />
             </Form.Group>
             <Form.Group className="mb-2">
-              <Form.Label htmlFor="pqr-asunto" className="small mb-1">Asunto</Form.Label>
-              <Form.Control id="pqr-asunto" size="sm" maxLength={150} value={nueva.asunto} onChange={(e) => setNueva({ ...nueva, asunto: e.target.value })} />
+              <div className="d-flex">
+                <Form.Label htmlFor="pqr-desc" className="small mb-0 text-muted me-auto">Descripción</Form.Label>
+                <span className="small text-muted">{nueva.descripcion.length}/5000</span>
+              </div>
+              <Form.Control id="pqr-desc" as="textarea" rows={5} size="sm" maxLength={5000} placeholder="Qué pasó, cuándo, dónde y qué espera que se haga."
+                value={nueva.descripcion} onChange={(e) => setNueva({ ...nueva, descripcion: e.target.value })} />
             </Form.Group>
-            <Form.Group>
-              <Form.Label htmlFor="pqr-desc" className="small mb-1">Descripción</Form.Label>
-              <Form.Control id="pqr-desc" as="textarea" rows={5} size="sm" maxLength={5000} value={nueva.descripcion} onChange={(e) => setNueva({ ...nueva, descripcion: e.target.value })} />
-            </Form.Group>
-            <Form.Group className="mt-2">
-              <Form.Label className="small mb-1">Usuarios en copia</Form.Label>
-              <Copias usuarios={usuarios} valor={nueva.copias} onChange={(copias) => setNueva({ ...nueva, copias })} />
-              <div className="form-text">Pueden ver la PQRS, hacerle seguimiento y escribir mientras no esté cerrada.</div>
-            </Form.Group>
-            <div className="mt-2"><Soportes archivos={archivos} setArchivos={setArchivos} /></div>
+            <Soportes archivos={archivos} setArchivos={setArchivos} />
+            <div className="small fw-semibold mt-3 mb-1">3. ¿Alguien más debe hacerle seguimiento? <span className="fw-normal text-muted">(opcional)</span></div>
+            <Copias usuarios={usuarios} valor={nueva.copias} onChange={(copias) => setNueva({ ...nueva, copias })} />
+            <div className="form-text">Los usuarios en copia ven la PQRS y pueden escribir en su turno.</div>
             {error && <div className="small text-danger mt-2">{error}</div>}
           </Modal.Body>
         )}
         <Modal.Footer className="py-2">
-          <Button size="sm" variant="outline-secondary" onClick={() => setNueva(null)}>Cancelar</Button>
-          <Button size="sm" variant="success" onClick={enviar} disabled={guardando}>{guardando ? 'Enviando…' : 'Enviar'}</Button>
+          <Button size="sm" variant="outline-secondary" style={{ borderRadius: '.15rem' }} onClick={() => setNueva(null)}>Cancelar</Button>
+          <Button size="sm" variant="success" style={{ borderRadius: '.15rem', minWidth: '6.5rem' }} onClick={enviar} disabled={guardando}>{guardando ? 'Enviando…' : 'Enviar'}</Button>
         </Modal.Footer>
       </Modal>
 
-      <Modal show={Boolean(detalle)} onHide={() => setDetalle(null)} centered size="lg">
-        <Modal.Header closeButton closeVariant="white" className="bg-dark text-white py-2">
-          <Modal.Title className="h6 mb-0">PQRS #{detalle?.id} · {ETIQUETA_TIPO[detalle?.tipo] || detalle?.tipo}</Modal.Title>
-        </Modal.Header>
-        {detalle && (
-          <Modal.Body className="bg-light">
-            <div className="d-flex align-items-start gap-2 mb-1">
-              <div className="fw-semibold me-auto">{detalle.asunto}</div>
-              <Estado valor={detalle.estado} />
-            </div>
-            <div className="small text-muted mb-2">{detalle.nombre || detalle.username} · {fecha(detalle.createdAt)}</div>
-            {(detalle.puedeCopiar || detalle.copias?.length > 0) && (
-              <div className="mb-2">
-                <div className="small text-muted mb-1">En copia</div>
-                <Copias usuarios={usuarios} valor={(detalle.copias || []).map((c) => c.username)} onChange={guardarCopias} editable={detalle.puedeCopiar} />
-              </div>
-            )}
-            <div className="border bg-white p-2 mb-2" style={{ whiteSpace: 'pre-wrap' }}>{detalle.descripcion}</div>
-            <Adjuntos lista={detalle.adjuntos.filter((a) => !a.mensaje_id)} />
-
-            <div className="d-flex flex-column gap-2 my-3">
-              {detalle.mensajes.map((m) => (
-                <div key={m.id} className={`border p-2 ${m.gestor ? 'bg-white ms-4' : 'bg-white me-4'}`} style={{ borderLeft: `3px solid ${m.gestor ? '#198754' : '#0d6efd'}` }}>
-                  <div className="small text-muted mb-1">{m.nombre || m.username}{m.gestor ? ' (respuesta)' : m.copia ? ' (en copia)' : ''} · {fecha(m.createdAt)}</div>
-                  {m.mensaje && <div style={{ whiteSpace: 'pre-wrap' }}>{m.mensaje}</div>}
-                  <Adjuntos lista={detalle.adjuntos.filter((a) => a.mensaje_id === m.id)} />
-                </div>
-              ))}
-              {!detalle.mensajes.length && <div className="small text-muted">Aún sin respuestas.</div>}
-            </div>
-
-            {detalle.puedeEscribir ? (
-              <div className="border bg-white p-2">
-                <Form.Control as="textarea" rows={3} size="sm" maxLength={5000} placeholder={detalle.puedeResponder ? 'Escriba la respuesta…' : 'Escriba un mensaje…'}
-                  value={mensaje} onChange={(e) => setMensaje(e.target.value)} aria-label="Mensaje" />
-                <div className="d-flex align-items-start gap-2 mt-2">
-                  <div className="me-auto"><Soportes archivos={archivos} setArchivos={setArchivos} /></div>
-                  <Button size="sm" variant="success" style={{ borderRadius: '.15rem' }} onClick={responder} disabled={guardando}>{guardando ? 'Enviando…' : 'Enviar'}</Button>
-                </div>
-              </div>
-            ) : (
-              <div className="small text-muted">La PQRS está cerrada: ya no se puede responder.</div>
-            )}
-            {error && <div className="small text-danger mt-2">{error}</div>}
-          </Modal.Body>
-        )}
-        <Modal.Footer className="py-2">
-          {detalle?.puedeResponder && (
-            <div className="d-flex align-items-center gap-1 me-auto">
-              <span className="small text-muted me-1">Estado</span>
-              {ESTADOS.map((x) => (
-                <Button key={x} size="sm" style={{ width: '6.5rem', borderRadius: '.15rem' }} variant={detalle.estado === x ? 'primary' : 'outline-primary'} onClick={() => cambiarEstado(x)}>{x}</Button>
-              ))}
-            </div>
-          )}
-          <Button size="sm" variant="outline-secondary" onClick={() => setDetalle(null)}>Cerrar</Button>
-        </Modal.Footer>
-      </Modal>
     </div>
   );
 }
