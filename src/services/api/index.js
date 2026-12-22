@@ -22,6 +22,7 @@ const endPoints = {
         proformaColumnas: `${API}/api/${VERSION}/formatos/proforma/columnas`,
     },
     recepcionPuerto: `${API}/api/${VERSION}/recepcion-puerto`,
+    pqr: `${API}/api/${VERSION}/pqr`,
     informes: {
         exportado: (anho) => `${API}/api/${VERSION}/informes/exportado?anho=${encodeURIComponent(anho)}`,
     },

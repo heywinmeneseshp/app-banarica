@@ -118,6 +118,7 @@ const botones = [
     "proforma_soportes",
     "recepcion_puerto_configuracion",
     "contenedores_llenados_configuracion",
+    "pqr_responder",
 ];
 
 const menuPrincipal = () => {

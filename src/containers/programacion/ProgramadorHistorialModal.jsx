@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Badge, Button, Form, Modal, Spinner, Table } from 'react-bootstrap';
 import { historialProgramacion, paginarHistorialProgramaciones } from '@services/api/programaciones';
+import { listarConductores } from '@services/api/conductores';
+import { listarVehiculo } from '@services/api/vehiculos';
 
 const ACCION_BADGE = {
   creado: 'success',
@@ -12,7 +14,54 @@ const CAMPOS_A_MOSTRAR = [
   'fecha', 'contenedor', 'bl', 'semana', 'movimiento', 'conductor_id', 'vehiculo_id',
   'llegada_origen', 'salida_origen', 'llegada_patio', 'retiro_patio',
   'llegada_destino', 'cierre', 'salida_destino', 'estado_listado',
+  'ruta_id', 'vehiculos_recogida', 'id_pagador_flete',
 ];
+
+const ETIQUETA_CAMPO = {
+  fecha: 'Fecha',
+  contenedor: 'Contenedor',
+  bl: 'BL',
+  semana: 'Semana',
+  movimiento: 'Movimiento',
+  conductor_id: 'Conductor',
+  vehiculo_id: 'Vehículo',
+  llegada_origen: 'Llegada origen',
+  salida_origen: 'Salida origen',
+  llegada_patio: 'Llegada patio',
+  retiro_patio: 'Retiro patio',
+  llegada_destino: 'Llegada destino',
+  cierre: 'Cierre',
+  salida_destino: 'Salida destino',
+  estado_listado: 'Estado listado',
+  ruta_id: 'Ruta (id)',
+  vehiculos_recogida: 'Vehículos de recogida',
+  id_pagador_flete: 'Pagador flete (id)',
+};
+
+// El historial llega como texto JSON desde la base: sin leerlo, nunca se veian los cambios.
+function leer(datos) {
+  if (typeof datos !== 'string') return datos || null;
+  try { return JSON.parse(datos); } catch { return null; }
+}
+
+// Nombre del conductor y placa del vehiculo; si no se encuentra (borrado o sin cargar) queda el id.
+const conductorTexto = (id, nombres) => nombres?.conductores?.get(String(id)) || `id ${id}`;
+const vehiculoTexto = (id, nombres) => nombres?.vehiculos?.get(String(id)) || `id ${id}`;
+
+// Vacio y null cuentan igual; los vehiculos de recogida se resumen (placa / conductor).
+function valor(datos, campo, nombres) {
+  const v = datos?.[campo];
+  if (v === null || v === undefined || v === '') return '';
+  if (campo === 'conductor_id') return conductorTexto(v, nombres);
+  if (campo === 'vehiculo_id') return vehiculoTexto(v, nombres);
+  if (campo === 'vehiculos_recogida') {
+    const lista = typeof v === 'string' ? (() => { try { return JSON.parse(v); } catch { return v; } })() : v;
+    return Array.isArray(lista)
+      ? lista.map((x) => `${x?.vehiculo_id ? vehiculoTexto(x.vehiculo_id, nombres) : 'sin vehículo'} / ${x?.conductor_id ? conductorTexto(x.conductor_id, nombres) : 'sin conductor'}${x?.observacion ? ` (${x.observacion})` : ''}`).join('; ')
+      : String(lista);
+  }
+  return String(v);
+}
 
 function formatFechaHora(iso) {
   if (!iso) return '';
@@ -20,16 +69,17 @@ function formatFechaHora(iso) {
   return String(iso).replace('T', ' ').replace(/-05:00$/, '');
 }
 
-function DiferenciasCampos({ antes, despues }) {
+function DiferenciasCampos({ antes: antesRaw, despues: despuesRaw, nombres }) {
+  const antes = leer(antesRaw);
+  const despues = leer(despuesRaw);
   if (!antes && !despues) return null;
 
   const campos = CAMPOS_A_MOSTRAR.filter((campo) => {
-    const valorAntes = antes?.[campo] ?? '';
-    const valorDespues = despues?.[campo] ?? '';
-    return !antes || !despues || String(valorAntes) !== String(valorDespues);
+    if (!antes || !despues) return valor(antes || despues, campo, nombres) !== '';
+    return valor(antes, campo, nombres) !== valor(despues, campo, nombres);
   });
 
-  if (campos.length === 0) return <span className="text-muted small">Sin cambios en los campos principales.</span>;
+  if (campos.length === 0) return <span className="text-muted small">Se guardó sin cambiar ningún dato.</span>;
 
   return (
     <Table size="sm" borderless className="mb-0 small">
@@ -43,9 +93,9 @@ function DiferenciasCampos({ antes, despues }) {
       <tbody>
         {campos.map((campo) => (
           <tr key={campo}>
-            <td className="fw-semibold">{campo}</td>
-            <td className="text-danger">{antes ? String(antes[campo] ?? '—') : '—'}</td>
-            <td className="text-success">{despues ? String(despues[campo] ?? '—') : '—'}</td>
+            <td className="fw-semibold">{ETIQUETA_CAMPO[campo] || campo}</td>
+            <td className="text-danger">{valor(antes, campo, nombres) || '—'}</td>
+            <td className="text-success">{valor(despues, campo, nombres) || '—'}</td>
           </tr>
         ))}
       </tbody>
@@ -53,7 +103,7 @@ function DiferenciasCampos({ antes, despues }) {
   );
 }
 
-function TimelineItem({ item }) {
+function TimelineItem({ item, nombres }) {
   return (
     <div className="border rounded p-3 mb-2">
       <div className="d-flex flex-wrap align-items-center gap-2 mb-1">
@@ -69,7 +119,7 @@ function TimelineItem({ item }) {
           <> · Actualizado: {formatFechaHora(item.actualizado_en)} (hora Bogotá)</>
         )}
       </div>
-      <DiferenciasCampos antes={item.datos_anteriores} despues={item.datos_nuevos} />
+      <DiferenciasCampos antes={item.datos_anteriores} despues={item.datos_nuevos} nombres={nombres} />
     </div>
   );
 }
@@ -89,6 +139,19 @@ export default function ProgramadorHistorialModal({ show, onClose, programacionI
   const limit = 25;
 
   const esGeneral = !programacionId;
+
+  // Conductores y vehiculos (incluye los no asignados) para mostrar nombre y placa en vez del id.
+  const [nombres, setNombres] = useState(null);
+  useEffect(() => {
+    if (!show || nombres) return;
+    Promise.allSettled([listarConductores(), listarVehiculo(true)]).then(([c, v]) => {
+      const lista = (r) => (r.status === 'fulfilled' ? (Array.isArray(r.value) ? r.value : r.value?.data || []) : []);
+      setNombres({
+        conductores: new Map(lista(c).map((x) => [String(x.id), x.conductor])),
+        vehiculos: new Map(lista(v).map((x) => [String(x.id), x.placa])),
+      });
+    });
+  }, [show, nombres]);
 
   const cargar = async () => {
     setLoading(true);
@@ -201,7 +264,7 @@ export default function ProgramadorHistorialModal({ show, onClose, programacionI
         ) : items.length === 0 ? (
           <div className="text-center text-muted py-4">No hay registros de historial para mostrar.</div>
         ) : (
-          items.map((item) => <TimelineItem key={item.id} item={item} />)
+          items.map((item) => <TimelineItem key={item.id} item={item} nombres={nombres} />)
         )}
 
         {esGeneral && total > limit && (

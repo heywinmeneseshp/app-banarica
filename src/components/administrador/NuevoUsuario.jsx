@@ -162,7 +162,7 @@ export default function NuevoUsuario({ setAlert, setOpen, user }) {
         }
 
         setTagMenu(details.menu || []);
-        setTagSubMenu(details.submenu || []);
+        setTagSubMenu((details.submenu || []).map((x) => (x === 'Proforma' ? 'Gestion Documental' : x)));
         setTagBotones(details.botones || []);
         setPermisosOriginal({ submenu: details.submenu || [], botones: details.botones || [] });
         setCheckedState(

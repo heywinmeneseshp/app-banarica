@@ -571,8 +571,9 @@ export default function InspeccionLLeno() {
       throw new Error("Selecciona un contenedor válido del listado.");
     }
 
-    const kit = await encontrarUnSerial({ bag_pack: bagCode, available: [true] });
-    const hasKit = Array.isArray(kit) && kit.length > 0;
+    const kit = bagCode ? await encontrarUnSerial({ bag_pack: bagCode }) : [];
+    const articulos = Array.isArray(kit) ? kit : [];
+    const hasKit = articulos.some((item) => item.available);
 
     setValidation((prev) => ({ ...prev, bolsa: hasKit }));
 
@@ -580,7 +581,7 @@ export default function InspeccionLLeno() {
       throw new Error("El kit ingresado no existe o ya fue utilizado.");
     }
 
-    return selectedContainer;
+    return { selectedContainer, faltantes: articulos.filter((item) => !item.available) };
   }, [contenedores, formData.bolsa, formData.contenedor]);
 
   const countFullInspections = useCallback(async (containerCode) => {
@@ -658,9 +659,23 @@ export default function InspeccionLLeno() {
     // reutiliza la misma, asi el servidor no la registra dos veces.
     const clave = (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
     try {
-      const selectedContainer = await validateForm();
+      const { selectedContainer, faltantes } = await validateForm();
       const usuario = JSON.parse(localStorage.getItem("usuario") || "{}");
       const isSuperAdmin = usuario?.id_rol === "Super administrador";
+
+      // Kit incompleto: solo se descuentan los seriales disponibles; se avisa antes de guardar.
+      if (faltantes.length) {
+        const detalle = faltantes.map((item) => `${item.serial} (${item.cons_almacen || 'sin almacén'})`).join(', ');
+        const continuar = await confirm({
+          title: 'Kit incompleto',
+          message: `Estos seriales del kit no están disponibles y no se descontarán: ${detalle}. ¿Guardar la inspección sin ellos?`,
+          confirmLabel: 'Si, guardar',
+          cancelLabel: 'Cancelar',
+          variant: 'warning'
+        });
+        if (!continuar) return;
+      }
+
       const inspectionCount = await countFullInspections(selectedContainer.contenedor);
 
       if (inspectionCount >= 1) {

@@ -1,7 +1,7 @@
 import React, { useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/router';
 import { Navbar, Nav, DropdownButton, Dropdown, Button, Container } from 'react-bootstrap';
-import { FaEnvelope, FaRobot, FaSignOutAlt, FaUserCircle, FaUserSecret } from 'react-icons/fa';
+import { FaClipboardList, FaEnvelope, FaRobot, FaSignOutAlt, FaUserCircle, FaUserSecret } from 'react-icons/fa';
 
 import { useAuth } from '@hooks/useAuth';
 import useAlert from '@hooks/useAlert';
@@ -137,7 +137,8 @@ const Header = () => {
       
       const detalles = JSON.parse(res[0].detalles);
       setConfigMenu(detalles.menu || []);
-      setConfigSubMenu(detalles.submenu || []);
+      // «Proforma» se renombro a «Gestion Documental»: los permisos guardados con el nombre viejo siguen valiendo.
+      setConfigSubMenu((detalles.submenu || []).map((x) => (x === 'Proforma' ? 'Gestion Documental' : x)));
     } catch (error) {
       console.error('Error al cargar configuración:', error);
       
@@ -330,6 +331,16 @@ const Header = () => {
                 {user?.nombre} {user?.apellido}
               </Button>
               <ContadorCola />
+              <Button
+                variant="link"
+                size="sm"
+                onClick={() => router.push('/PQR')}
+                className="w-auto d-inline-flex align-items-center justify-content-center px-2 py-1 text-white text-decoration-none border-0 shadow-none"
+                title="PQR: peticiones, quejas, reclamos y sugerencias"
+                aria-label="PQR"
+              >
+                <FaClipboardList />
+              </Button>
               <Button
                 variant="link"
                 size="sm"

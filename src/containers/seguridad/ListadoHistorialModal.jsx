@@ -10,13 +10,14 @@ const ACCION_BADGE = {
 };
 
 const CAMPOS_A_MOSTRAR = [
-  'fecha', 'contenedor_codigo', 'id_lugar_de_llenado', 'id_producto', 'cajas_unidades',
+  'fecha', 'contenedor', 'booking', 'id_lugar_de_llenado', 'id_producto', 'cajas_unidades',
   'transbordado', 'habilitado',
 ];
 
 const ETIQUETA_CAMPO = {
   fecha: 'Fecha',
-  contenedor_codigo: 'Contenedor',
+  contenedor: 'Contenedor',
+  booking: 'Booking',
   id_lugar_de_llenado: 'Lugar de llenado (id)',
   id_producto: 'Producto (id)',
   cajas_unidades: 'Cajas',
@@ -29,7 +30,27 @@ function formatFechaHora(iso) {
   return String(iso).replace('T', ' ').replace(/-05:00$/, '');
 }
 
-function DiferenciasCampos({ antes, despues }) {
+// El historial puede llegar como texto JSON (segun la base); se lee y se agregan el codigo del contenedor
+// y el booking (el id solo no dice nada: un transbordo cambia id_contenedor y no contenedor_codigo).
+function normalizar(datos, codigoFila) {
+  let d = datos;
+  if (typeof d === 'string') {
+    try { d = JSON.parse(d); } catch { return null; }
+  }
+  if (!d || typeof d !== 'object') return null;
+  return {
+    ...d,
+    // El Contenedor adjunto puede ser el de antes del cambio: solo vale si es el mismo id.
+    contenedor: (d.Contenedor && (!d.id_contenedor || String(d.Contenedor.id) === String(d.id_contenedor)) ? d.Contenedor.contenedor : null)
+      || codigoFila || d.contenedor_codigo || (d.id_contenedor ? `id ${d.id_contenedor}` : null),
+    booking: d.Embarque?.booking || (d.id_embarque ? `id ${d.id_embarque}` : null),
+  };
+}
+
+function DiferenciasCampos({ antes: antesRaw, despues: despuesRaw, contenedor }) {
+  const antes = normalizar(antesRaw);
+  // El codigo del contenedor guardado en la fila del historial es el de despues del cambio.
+  const despues = normalizar(despuesRaw, contenedor);
   if (!antes && !despues) return null;
 
   const campos = CAMPOS_A_MOSTRAR.filter((campo) => {
@@ -78,7 +99,7 @@ function TimelineItem({ item }) {
           <> · Actualizado: {formatFechaHora(item.actualizado_en)} (hora Bogotá)</>
         )}
       </div>
-      <DiferenciasCampos antes={item.datos_anteriores} despues={item.datos_nuevos} />
+      <DiferenciasCampos antes={item.datos_anteriores} despues={item.datos_nuevos} contenedor={item.contenedor} />
     </div>
   );
 }
