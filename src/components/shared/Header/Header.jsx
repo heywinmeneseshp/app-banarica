@@ -17,6 +17,7 @@ import Configuracion from '@containers/administrador/Configuracion';
 
 import { encontrarModulo } from '@services/api/configuracion';
 import { menuCompleto } from 'utils/configMenu';
+import { novedadesPqr, EVENTO_NOVEDADES_PQR } from '@services/api/pqr';
 import { useMenuMovil } from '@utils/menuMovil';
 import ContadorCola from '@components/shared/offline/ContadorCola';
 import { clearSession, getStoredUser, getStoredWarehouses, getToken, getViewAs, stopViewAs } from 'utils/session';
@@ -72,6 +73,16 @@ const Header = () => {
   const [openMensajes, setOpenMensajes] = useState(false);
   const [openAsistente, setOpenAsistente] = useState(false);
   const [openVerComo, setOpenVerComo] = useState(false);
+  // Contador de PQRS con novedades sin ver: al entrar, cada minuto, al cambiar de pagina y cuando la pantalla de PQRS avisa.
+  const [novedadesPqrs, setNovedadesPqrs] = useState(0);
+  useEffect(() => {
+    if (!user?.username) return undefined;
+    const contar = () => novedadesPqr().then(setNovedadesPqrs);
+    contar();
+    const t = setInterval(contar, 60000);
+    window.addEventListener(EVENTO_NOVEDADES_PQR, contar);
+    return () => { clearInterval(t); window.removeEventListener(EVENTO_NOVEDADES_PQR, contar); };
+  }, [user?.username, router.asPath]);
   // El boton del asistente solo aparece si esta configurado y el rol del usuario puede usarlo.
   const [asistenteVisible, setAsistenteVisible] = useState(false);
   useEffect(() => {
@@ -295,8 +306,10 @@ const Header = () => {
               {renderMenu('informes')}
               {renderMenu('formatos')}
               {/* PQRS: para todos los usuarios (no depende de permisos de menu). */}
-              <Button variant="dark" className="text-start" onClick={() => router.push('/PQR')} title="Peticiones, quejas, reclamos y sugerencias">
+              <Button variant="dark" className="text-start d-inline-flex align-items-center gap-1" onClick={() => router.push('/PQR')}
+                title={novedadesPqrs ? `${novedadesPqrs} PQRS con novedades sin ver` : 'Peticiones, quejas, reclamos y sugerencias'}>
                 PQRS
+                {novedadesPqrs > 0 && <span className="badge bg-danger" style={{ fontSize: '.65rem', borderRadius: '.6rem' }}>{novedadesPqrs}</span>}
               </Button>
             </Nav>
 
