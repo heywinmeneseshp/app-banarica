@@ -213,12 +213,28 @@ export default function Proforma() {
   };
 
   // Ajusta (o restaura, con '') los contenedores de una linea; se recarga para traer cajas, FOB y pesos recalculados.
+  // En la vista por embarque el total se reparte entre sus lineas en proporcion a lo calculado de cada una.
   const guardarContenedores = async (f, valor) => {
+    const url = `${endPoints.formatos.proformaColumnas.replace(/\/columnas$/, '')}/lineas/contenedores`;
     try {
-      await axios.put(`${endPoints.formatos.proformaColumnas.replace(/\/columnas$/, '')}/lineas/contenedores`, { clave: f.clave, contenedores: valor });
+      const lineas = (f.claves ? f.claves.map((k) => filas.find((x) => x.clave === k)) : [f]).filter(Boolean);
+      if (valor === '' || lineas.length === 1) {
+        for (const l of lineas) await axios.put(url, { clave: l.clave, contenedores: valor });
+      } else {
+        const conCalculo = lineas.filter((l) => Number(l.contenedores_original) > 0);
+        const base = conCalculo.reduce((t, l) => t + Number(l.contenedores_original), 0);
+        if (!base) throw new Error('El embarque no tiene contenedores calculados para repartir.');
+        let resto = Math.round(Number(valor) * 100);
+        for (const [i, l] of conCalculo.entries()) {
+          const parte = i === conCalculo.length - 1 ? resto : Math.round((Number(valor) * 100 * Number(l.contenedores_original)) / base);
+          resto -= parte;
+          if (parte <= 0) throw new Error('El total es muy pequeño para repartirlo entre las líneas del embarque.');
+          await axios.put(url, { clave: l.clave, contenedores: String(parte / 100) });
+        }
+      }
       await cargar();
     } catch (e) {
-      setError(e?.response?.data?.message || 'No fue posible guardar los contenedores.');
+      setError(e?.response?.data?.message || e?.message || 'No fue posible guardar los contenedores.');
     }
   };
 
@@ -506,6 +522,11 @@ export default function Proforma() {
       g.lugares.push(f.lugar);
       g.lugar = unir(g.lugar, f.lugar);
       SUMABLES.forEach((k) => { g[k] = Math.round((Number(g[k] || 0) + Number(f[k] || 0)) * 100) / 100; });
+      // Valores calculados (antes del ajuste de contenedores) del embarque completo.
+      ['contenedores_original', 'cajas_original', 'fob_original', 'neto_original', 'bruto_original'].forEach((k) => {
+        g[k] = Math.round((Number(g[k] || 0) + Number(f[k] || 0)) * 100) / 100;
+      });
+      g.ajustado = Boolean(g.ajustado || f.ajustado);
       g.sae = unir(g.sae, f.sae);
       g.anuncio = unir(g.anuncio, f.anuncio);
     });
@@ -867,7 +888,7 @@ export default function Proforma() {
                         onBlur={(e) => { const nv = e.target.value.trim(); if (nv !== (f[c.key] || '')) (f.claves ? f.claves.map(lineaDe) : [f]).forEach((l) => l && guardarLinea(l, c.key, nv)); }}
                         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                       />
-                    ) : c.key === 'contenedores' && !f.claves && (modoEdicion || f.ajustado) ? (
+                    ) : c.key === 'contenedores' && (modoEdicion || f.ajustado) ? (
                       // Contenedores para la proforma: se pueden ajustar (cajas, FOB y pesos se recalculan en proporcion).
                       <div className="d-flex align-items-center justify-content-center gap-1">
                         {modoEdicion ? (
@@ -876,7 +897,7 @@ export default function Proforma() {
                             type="number" step="any" min="0"
                             defaultValue={f.contenedores}
                             aria-label="Contenedores"
-                            title={`Calculado: ${fmt(f.contenedores_original, 2)} contenedores, ${fmt(f.cajas_original, 0)} cajas`}
+                            title={`Calculado: ${fmt(f.contenedores_original, 2)} contenedores, ${fmt(f.cajas_original, 0)} cajas${f.claves?.length > 1 ? '. El total se reparte entre Finca y Puerto en proporción a lo calculado' : ''}`}
                             className={`celda-editable ${f.ajustado ? 'text-primary fw-semibold' : ''}`}
                             style={{ width: '5.5rem' }}
                             onBlur={(e) => { const nv = e.target.value.trim(); if (nv !== '' && Number(nv) !== Number(f.contenedores)) guardarContenedores(f, nv); }}

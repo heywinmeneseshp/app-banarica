@@ -11,20 +11,20 @@ const formulario = (campos, archivos = []) => {
   return fd;
 };
 
-// PQR: { puedeResponder, filas }. todas=false trae solo las propias.
+// PQRS: { puedeResponder, filas }. todas=false trae solo las propias.
 export const listarPqr = async ({ todas = true, estado = '', tipo = '' } = {}) => {
   try {
     const p = new URLSearchParams({ todas: todas ? '1' : '0', ...(estado ? { estado } : {}), ...(tipo ? { tipo } : {}) });
     return (await axios.get(`${endPoints.pqr}?${p}`, auth())).data;
-  } catch (e) { throw new Error(msg(e, 'No fue posible cargar las PQR')); }
+  } catch (e) { throw new Error(msg(e, 'No fue posible cargar las PQRS')); }
 };
 
 export const verPqr = async (id) => {
-  try { return (await axios.get(`${endPoints.pqr}/${id}`, auth())).data; } catch (e) { throw new Error(msg(e, 'No fue posible abrir la PQR')); }
+  try { return (await axios.get(`${endPoints.pqr}/${id}`, auth())).data; } catch (e) { throw new Error(msg(e, 'No fue posible abrir la PQRS')); }
 };
 
 export const crearPqr = async ({ tipo, asunto, descripcion }, archivos = []) => {
-  try { return (await axios.post(endPoints.pqr, formulario({ tipo, asunto, descripcion }, archivos), auth(false))).data; } catch (e) { throw new Error(msg(e, 'No fue posible enviar la PQR')); }
+  try { return (await axios.post(endPoints.pqr, formulario({ tipo, asunto, descripcion }, archivos), auth(false))).data; } catch (e) { throw new Error(msg(e, 'No fue posible enviar la PQRS')); }
 };
 
 export const enviarMensajePqr = async (id, mensaje, archivos = []) => {

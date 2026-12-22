@@ -1,7 +1,7 @@
 import React, { useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/router';
 import { Navbar, Nav, DropdownButton, Dropdown, Button, Container } from 'react-bootstrap';
-import { FaClipboardList, FaEnvelope, FaRobot, FaSignOutAlt, FaUserCircle, FaUserSecret } from 'react-icons/fa';
+import { FaEnvelope, FaRobot, FaSignOutAlt, FaUserCircle, FaUserSecret } from 'react-icons/fa';
 
 import { useAuth } from '@hooks/useAuth';
 import useAlert from '@hooks/useAlert';
@@ -294,6 +294,10 @@ const Header = () => {
               {renderMenu('almacen')}
               {renderMenu('informes')}
               {renderMenu('formatos')}
+              {/* PQRS: para todos los usuarios (no depende de permisos de menu). */}
+              <Button variant="dark" className="text-start" onClick={() => router.push('/PQR')} title="Peticiones, quejas, reclamos y sugerencias">
+                PQRS
+              </Button>
             </Nav>
 
             <div className="d-flex flex-column flex-lg-row align-items-stretch align-items-lg-center justify-content-lg-end gap-2 w-100 w-lg-auto mt-3 mt-lg-0 ms-lg-auto">
@@ -331,16 +335,6 @@ const Header = () => {
                 {user?.nombre} {user?.apellido}
               </Button>
               <ContadorCola />
-              <Button
-                variant="link"
-                size="sm"
-                onClick={() => router.push('/PQR')}
-                className="w-auto d-inline-flex align-items-center justify-content-center px-2 py-1 text-white text-decoration-none border-0 shadow-none"
-                title="PQR: peticiones, quejas, reclamos y sugerencias"
-                aria-label="PQR"
-              >
-                <FaClipboardList />
-              </Button>
               <Button
                 variant="link"
                 size="sm"

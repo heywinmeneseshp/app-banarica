@@ -6,7 +6,7 @@ import Paginacion from '@components/shared/Tablas/Paginacion';
 import useAlert from '@hooks/useAlert';
 import Alertas from '@components/shared/Alertas';
 
-// PQR: cualquier usuario envia peticiones, quejas, reclamos o sugerencias y ve las suyas.
+// PQRS: cualquier usuario envia peticiones, quejas, reclamos o sugerencias y ve las suyas.
 // Con el permiso «pqr_responder» se ven todas y se responden (estado y respuesta).
 const TIPOS = ['Peticion', 'Queja', 'Reclamo', 'Sugerencia'];
 const ETIQUETA_TIPO = { Peticion: 'Petición', Queja: 'Queja', Reclamo: 'Reclamo', Sugerencia: 'Sugerencia' };
@@ -94,7 +94,7 @@ export default function Pqr() {
       await crearPqr(nueva, archivos);
       setArchivos([]);
       setNueva(null);
-      avisar('PQR enviada');
+      avisar('PQRS enviada');
       cargar();
     } catch (e) {
       setError(e.message);
@@ -143,15 +143,15 @@ export default function Pqr() {
         .pqr-badge { font-size: .72rem; font-weight: 600; border-radius: .15rem; padding: .2rem .45rem; }
       `}</style>
       <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
-        <h5 className="mb-0 me-auto">PQR</h5>
+        <h5 className="mb-0 me-auto">PQRS</h5>
         {gestor && (
           <ButtonGroup size="sm">
             <Button style={{ width: '7.5rem' }} variant={vista === 'todas' ? 'primary' : 'outline-primary'} onClick={() => setVista('todas')}>Todas</Button>
-            <Button style={{ width: '7.5rem' }} variant={vista === 'mias' ? 'primary' : 'outline-primary'} onClick={() => setVista('mias')}>Mis PQR</Button>
+            <Button style={{ width: '7.5rem' }} variant={vista === 'mias' ? 'primary' : 'outline-primary'} onClick={() => setVista('mias')}>Mis PQRS</Button>
           </ButtonGroup>
         )}
         <Button size="sm" variant="success" onClick={() => { setError(''); setArchivos([]); setNueva({ tipo: 'Peticion', asunto: '', descripcion: '' }); }}>
-          <FaPlus className="me-1" />Nueva PQR
+          <FaPlus className="me-1" />Nueva PQRS
         </Button>
       </div>
 
@@ -167,13 +167,13 @@ export default function Pqr() {
         <Button size="sm" variant="link" className="border-0 text-secondary p-1 shadow-none lh-1" onClick={cargar} disabled={cargando} title="Actualizar" aria-label="Actualizar">
           <FaSyncAlt size={15} />
         </Button>
-        <span className="small text-muted ms-auto">{filas.length} PQR</span>
+        <span className="small text-muted ms-auto">{filas.length} PQRS</span>
       </div>
 
       {cargando ? (
         <div className="text-center py-5"><Spinner animation="border" size="sm" /></div>
       ) : !filas.length ? (
-        <div className="text-center text-muted py-5 border bg-white">No hay PQR.</div>
+        <div className="text-center text-muted py-5 border bg-white">No hay PQRS.</div>
       ) : (
         <div className="d-flex flex-column gap-2">
           {visibles.map((p) => (
@@ -200,7 +200,7 @@ export default function Pqr() {
 
       <Modal show={Boolean(nueva)} onHide={() => setNueva(null)} centered>
         <Modal.Header closeButton closeVariant="white" className="bg-dark text-white py-2">
-          <Modal.Title className="h6 mb-0">Nueva PQR</Modal.Title>
+          <Modal.Title className="h6 mb-0">Nueva PQRS</Modal.Title>
         </Modal.Header>
         {nueva && (
           <Modal.Body>
@@ -230,7 +230,7 @@ export default function Pqr() {
 
       <Modal show={Boolean(detalle)} onHide={() => setDetalle(null)} centered size="lg">
         <Modal.Header closeButton closeVariant="white" className="bg-dark text-white py-2">
-          <Modal.Title className="h6 mb-0">PQR #{detalle?.id} · {ETIQUETA_TIPO[detalle?.tipo] || detalle?.tipo}</Modal.Title>
+          <Modal.Title className="h6 mb-0">PQRS #{detalle?.id} · {ETIQUETA_TIPO[detalle?.tipo] || detalle?.tipo}</Modal.Title>
         </Modal.Header>
         {detalle && (
           <Modal.Body className="bg-light">
@@ -263,7 +263,7 @@ export default function Pqr() {
                 </div>
               </div>
             ) : (
-              <div className="small text-muted">La PQR está cerrada: ya no se puede responder.</div>
+              <div className="small text-muted">La PQRS está cerrada: ya no se puede responder.</div>
             )}
             {error && <div className="small text-danger mt-2">{error}</div>}
           </Modal.Body>
