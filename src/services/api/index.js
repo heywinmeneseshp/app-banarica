@@ -20,6 +20,8 @@ const endPoints = {
     formatos: {
         proforma: (semana) => `${API}/api/${VERSION}/formatos/proforma?semana=${encodeURIComponent(semana)}`,
         proformaColumnas: `${API}/api/${VERSION}/formatos/proforma/columnas`,
+        proformaDrive: `${API}/api/${VERSION}/formatos/proforma/drive`,
+        proformaAsignaciones: `${API}/api/${VERSION}/formatos/proforma/asignaciones`,
     },
     recepcionPuerto: `${API}/api/${VERSION}/recepcion-puerto`,
     pqr: `${API}/api/${VERSION}/pqr`,

@@ -2,14 +2,14 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import ExcelJS from 'exceljs';
 import { Button, Col, Form, Modal, Row } from 'react-bootstrap';
-import { FaCheckCircle, FaCog, FaColumns, FaCopy, FaExclamationTriangle, FaFileExcel, FaFileImage, FaFilePdf, FaPaperclip, FaPencilAlt, FaPlus, FaTimes, FaTrashAlt, FaUndo } from 'react-icons/fa';
+import { FaCheckCircle, FaCog, FaColumns, FaCopy, FaExclamationTriangle, FaFileExcel, FaFileImage, FaFilePdf, FaGoogleDrive, FaGripVertical, FaPaperclip, FaPencilAlt, FaPlus, FaSyncAlt, FaTimes, FaTrashAlt, FaUndo } from 'react-icons/fa';
 import { useAuth } from '@hooks/useAuth';
 import { actualizarModulo, encontrarModulo } from '@services/api/configuracion';
 import { listarUsuariosConFirma } from '@services/api/firmas';
 import { actualizarCombos } from '@services/api/combos';
 import { FiDownload } from 'react-icons/fi';
 import { IoEyeSharp } from 'react-icons/io5';
-import { descargarProformaPdf, verProformaPdf } from '@utils/proformaPdf';
+import { crearProformaPdf, descargarProformaPdf, nombreArchivoProforma, verProformaPdf } from '@utils/proformaPdf';
 import { descargarProformaExcel } from '@utils/proformaExcel';
 import endPoints from '@services/api';
 import { listarSemanas } from '@services/api/semanas';
@@ -86,6 +86,15 @@ export default function Proforma() {
   const [textoFirmante, setTextoFirmante] = useState('');
   const [guardandoConfig, setGuardandoConfig] = useState(false);
   const [errorConfig, setErrorConfig] = useState('');
+  // Vistas activas (general, para todas las semanas): { llenado, embarque }. Sin configurar = las dos.
+  // La configuran quienes pueden editar (permiso «proforma_columnas»).
+  const [vistas, setVistas] = useState({});
+  const [borradorVistas, setBorradorVistas] = useState({});
+  useEffect(() => {
+    encontrarModulo('Proforma', { syncWeeks: false })
+      .then((r) => { try { setVistas(JSON.parse(r?.[0]?.detalles || '{}').vistas || {}); } catch { setVistas({}); } })
+      .catch(() => setVistas({}));
+  }, []);
 
   useEffect(() => {
     listarSemanas()
@@ -463,6 +472,28 @@ export default function Proforma() {
   const [paginaActual, setPaginaActual] = useState(1);
   // Vista sin lugar de llenado: une las lineas Finca y Puerto de cada embarque (solo consulta).
   const [sinLugar, setSinLugar] = useState(false);
+  // Datos guardados por llenado: algun embarque tiene SAE, anuncio, valores o soportes distintos entre sus lineas Finca y Puerto
+  // (lo que se guarda en la vista por embarque queda igual en todas sus lineas). Esa semana se ve por llenado.
+  const datosPorLlenado = useMemo(() => {
+    const porEmb = new Map();
+    filas.forEach((f) => {
+      const id = String(f.clave).split('|')[0];
+      porEmb.set(id, [...(porEmb.get(id) || []), f]);
+    });
+    // SAE y anuncio cuentan: si las lineas tienen distinto SAE o anuncio, se trabajaron por llenado.
+    const firma = (f) => JSON.stringify([
+      String(f.sae || '').trim(), String(f.anuncio || '').trim(),
+      ...columnasExtra.map((c) => [valores[f.clave]?.[c.id] ?? null, Boolean(valores[f.clave]?.requeridos?.[c.id])]),
+    ]);
+    return [...porEmb.values()].some((lineas) => lineas.length > 1 && new Set(lineas.map(firma)).size > 1);
+  }, [filas, valores, columnasExtra]);
+  // Si una vista esta desactivada se fuerza la otra y se oculta el boton.
+  const verPorLlenado = vistas.llenado !== false || datosPorLlenado;
+  const verPorEmbarque = vistas.embarque !== false;
+  useEffect(() => {
+    if (!verPorLlenado) setSinLugar(true);
+    else if (!verPorEmbarque || (vistas.llenado === false && datosPorLlenado)) setSinLugar(false);
+  }, [verPorLlenado, verPorEmbarque, vistas.llenado, datosPorLlenado]);
   const filasTabla = useMemo(() => {
     if (!sinLugar) return visibles;
     const unir = (a, b) => [...new Set([a, b].flatMap((v) => String(v || '').split(',')).map((s) => s.trim()).filter(Boolean))].join(', ');
@@ -470,17 +501,115 @@ export default function Proforma() {
     visibles.forEach((f) => {
       const id = String(f.clave).split('|')[0];
       const g = porEmb.get(id);
-      if (!g) { porEmb.set(id, { ...f, clave: id, claves: [f.clave] }); return; }
+      if (!g) { porEmb.set(id, { ...f, clave: id, claves: [f.clave], lugares: [f.lugar] }); return; }
       g.claves.push(f.clave);
+      g.lugares.push(f.lugar);
       g.lugar = unir(g.lugar, f.lugar);
-      g.numero = [g.numero, f.numero].filter(Boolean).join(' / ');
       SUMABLES.forEach((k) => { g[k] = Math.round((Number(g[k] || 0) + Number(f[k] || 0)) * 100) / 100; });
       g.sae = unir(g.sae, f.sae);
       g.anuncio = unir(g.anuncio, f.anuncio);
     });
-    return [...porEmb.values()].map((g, i) => ({ ...g, n: i + 1 }));
+    // Un solo consecutivo por embarque: semana + N° del embarque en esta vista (contado dentro de su semana)
+    // con F (Finca), P (Puerto) o FP (los dos).
+    const sufijo = (lugares) => {
+      const l = lugares.map((x) => String(x || '').toLowerCase());
+      return `${l.some((x) => x.includes('finca')) ? 'F' : ''}${l.some((x) => x.includes('puerto')) ? 'P' : ''}`;
+    };
+    const porSemana = {};
+    return [...porEmb.values()].map(({ lugares, ...g }, i) => {
+      porSemana[g.semana] = (porSemana[g.semana] || 0) + 1;
+      return { ...g, numero: `${g.semana}-${String(porSemana[g.semana]).padStart(2, '0')}${sufijo(lugares)}`, n: i + 1 };
+    });
   }, [sinLugar, visibles]);
   const colsTabla = COLUMNAS;
+
+  // Orden de las columnas personalizadas: se arrastra la fila a su nuevo lugar y se guarda al soltar.
+  const [arrastrando, setArrastrando] = useState(null);
+  const [sobre, setSobre] = useState(null);
+  const moverColumna = async (desde, hasta) => {
+    if (desde === null || hasta === null || desde === hasta) return;
+    const lista = [...columnasExtra];
+    const [movida] = lista.splice(desde, 1);
+    lista.splice(hasta, 0, movida);
+    const previa = columnasExtra;
+    setColumnasExtra(lista);
+    try {
+      const r = await axios.put(`${endPoints.formatos.proformaColumnas}/orden`, { ids: lista.map((c) => c.id) });
+      setColumnasExtra(r.data || lista);
+    } catch (e) {
+      setColumnasExtra(previa);
+      setError(e?.response?.data?.message || 'No fue posible cambiar el orden de las columnas.');
+    }
+  };
+
+  // Responsable de la gestion de cada embarque (la ven todos; la asigna quien configura).
+  const [asignaciones, setAsignaciones] = useState({});
+  const [usuariosGestion, setUsuariosGestion] = useState([]);
+  const embarquesTabla = useMemo(() => [...new Set(filasTabla.map((f) => String(f.clave).split('|')[0]).filter(Boolean))], [filasTabla]);
+  useEffect(() => {
+    if (!embarquesTabla.length) { setAsignaciones({}); return; }
+    axios.post(`${endPoints.formatos.proformaAsignaciones}/estado`, { embarques: embarquesTabla })
+      .then((r) => setAsignaciones(r.data || {}))
+      .catch(() => setAsignaciones({}));
+  }, [embarquesTabla]);
+  useEffect(() => {
+    if (!puedeColumnas) return;
+    axios.get(`${endPoints.formatos.proformaAsignaciones}/usuarios`).then((r) => setUsuariosGestion(r.data || [])).catch(() => setUsuariosGestion([]));
+  }, [puedeColumnas]);
+  const asignarGestion = async (idEmbarque, username) => {
+    const previa = asignaciones[idEmbarque];
+    try {
+      const r = await axios.put(`${endPoints.formatos.proformaAsignaciones}/${idEmbarque}`, { username });
+      setAsignaciones((a) => { const c = { ...a }; if (r.data) c[idEmbarque] = r.data; else delete c[idEmbarque]; return c; });
+    } catch (e) {
+      setAsignaciones((a) => ({ ...a, [idEmbarque]: previa }));
+      setError(e?.response?.data?.message || 'No fue posible asignar el embarque.');
+    }
+  };
+  const celdaGestion = (f) => {
+    const id = String(f.clave).split('|')[0];
+    const a = asignaciones[id];
+    if (!puedeColumnas || !modoEdicion) return a ? <span title={`Asignado por ${a.asignado_por || '—'}`}>{a.nombre}</span> : null;
+    return (
+      <Form.Select size="sm" className="py-0" style={{ minWidth: '9rem', fontSize: '.75rem' }} value={a?.username || ''}
+        onChange={(e) => asignarGestion(id, e.target.value)} aria-label={`Responsable del embarque ${f.embarque || ''}`}
+        title={a ? `Asignado por ${a.asignado_por || '—'}` : 'Asignar la gestión de este embarque'}>
+        <option value="">Sin asignar</option>
+        {a && !usuariosGestion.some((u) => u.username === a.username) && <option value={a.username}>{a.nombre}</option>}
+        {usuariosGestion.map((u) => <option key={u.username} value={u.username}>{u.nombre || u.username}</option>)}
+      </Form.Select>
+    );
+  };
+
+  // Proformas guardadas en Drive (por linea, o por embarque en la vista por embarque): { clave: { url, fecha, guardado_por } }.
+  const [enDrive, setEnDrive] = useState({});
+  const [guardandoDrive, setGuardandoDrive] = useState('');
+  const clavesTabla = useMemo(() => filasTabla.map((f) => f.clave).filter(Boolean), [filasTabla]);
+  useEffect(() => {
+    if (!clavesTabla.length) { setEnDrive({}); return; }
+    axios.post(`${endPoints.formatos.proformaDrive}/estado`, { claves: clavesTabla })
+      .then((r) => setEnDrive(r.data || {}))
+      .catch(() => setEnDrive({}));
+  }, [clavesTabla]);
+  // Genera el PDF de la proforma y lo guarda en Drive (si ya estaba, reemplaza el mismo archivo).
+  const guardarEnDrive = async (f) => {
+    setGuardandoDrive(f.clave);
+    setError('');
+    try {
+      const fila = { ...f, firmante };
+      const fd = new FormData();
+      fd.append('archivo', crearProformaPdf(fila).output('blob'), `${nombreArchivoProforma(fila)}.pdf`);
+      fd.append('clave', f.clave);
+      fd.append('semana', f.semana || semana);
+      fd.append('nombre', nombreArchivoProforma(fila));
+      const r = await axios.post(endPoints.formatos.proformaDrive, fd);
+      setEnDrive((d) => ({ ...d, [f.clave]: r.data }));
+    } catch (e) {
+      setError(e?.response?.data?.message || 'No fue posible guardar la proforma en Drive.');
+    } finally {
+      setGuardandoDrive('');
+    }
+  };
   const vistaLineas = true; // todas las columnas se ven en las dos vistas
   const totalPaginas = Math.max(1, Math.ceil(filasTabla.length / POR_PAGINA));
   useEffect(() => { setPaginaActual(1); }, [semana, filtroTexto, filtroLugar, filtroSoporte, filtroSae, filtroAnuncio, sinLugar]);
@@ -496,8 +625,15 @@ export default function Proforma() {
     setErrorConfig('');
     setTabConfig('general');
     setModalConfig(true);
+    setBorradorVistas(vistas);
     encontrarModulo('Proforma', { syncWeeks: false })
-      .then((r) => { try { setCarpetaSoportes(JSON.parse(r?.[0]?.detalles || '{}').carpetaSoportes || ''); } catch { setCarpetaSoportes(''); } })
+      .then((r) => {
+        let d = {};
+        try { d = JSON.parse(r?.[0]?.detalles || '{}') || {}; } catch { d = {}; }
+        setCarpetaSoportes(d.carpetaSoportes || '');
+        setVistas(d.vistas || {});
+        setBorradorVistas(d.vistas || {});
+      })
       .catch(() => setCarpetaSoportes(''));
     listarUsuariosConFirma().then(setUsuariosFirma).catch(() => setUsuariosFirma([]));
   };
@@ -518,7 +654,10 @@ export default function Proforma() {
       } catch {
         detalles = {};
       }
-      await actualizarModulo({ modulo: 'Proforma', detalles: JSON.stringify({ ...detalles, procesosPuerto: seleccionPuerto, firmante: seleccionFirmante || null, carpetaSoportes: carpetaSoportes.trim() }) });
+      // Las vistas por semana solo las cambia quien puede editar; los demas conservan lo guardado.
+      const nuevasVistas = puedeColumnas ? borradorVistas : (detalles.vistas || {});
+      await actualizarModulo({ modulo: 'Proforma', detalles: JSON.stringify({ ...detalles, procesosPuerto: seleccionPuerto, firmante: seleccionFirmante || null, carpetaSoportes: carpetaSoportes.trim(), vistas: nuevasVistas }) });
+      setVistas(nuevasVistas);
       setModalConfig(false);
       await cargar();
     } catch (e) {
@@ -641,10 +780,14 @@ export default function Proforma() {
               <FaPencilAlt className="me-1" />{modoEdicion ? 'Terminar' : 'Editar'}
             </Button>
           )}
-          <Button size="sm" variant={sinLugar ? 'secondary' : 'outline-secondary'} style={{ width: '9.5rem' }} className="text-nowrap" onClick={() => setSinLugar((v) => !v)}
-            title={sinLugar ? 'Ver la tabla por línea (Finca / Puerto)' : 'Ver la tabla por embarque, sin separar el lugar de llenado'}>
-            {sinLugar ? 'Ver por llenado' : 'Ver por embarque'}
-          </Button>
+          {verPorLlenado && verPorEmbarque ? (
+            <Button size="sm" variant={sinLugar ? 'secondary' : 'outline-secondary'} style={{ width: '9.5rem' }} className="text-nowrap" onClick={() => setSinLugar((v) => !v)}
+              title={sinLugar ? 'Ver la tabla por línea (Finca / Puerto)' : 'Ver la tabla por embarque, sin separar el lugar de llenado'}>
+              {sinLugar ? 'Ver por llenado' : 'Ver por embarque'}
+            </Button>
+          ) : (
+            <span className="small text-muted text-nowrap" title={verPorEmbarque ? 'La vista por llenado está desactivada en la configuración' : 'La vista por embarque está desactivada en la configuración'}>{verPorEmbarque ? 'Vista por embarque' : 'Vista por llenado'}</span>
+          )}
           {puedeColumnas && modoEdicion && (
             <Button size="sm" variant="outline-primary" style={{ width: '6.5rem' }} onClick={() => { setTabConfig('columnas'); setModalConfig(true); }} title="Agregar o configurar columnas personalizadas">
               <FaColumns className="me-1" />Columnas
@@ -697,14 +840,15 @@ export default function Proforma() {
                 </th>
               ))}
               {vistaLineas && !modoEdicion && <th className="text-custom-small text-center">Proforma</th>}
+              <th className="text-custom-small text-center">Responsable</th>
             </tr>
           </thead>
           <tbody className="align-middle">
             {!cargando && filas.length === 0 && (
-              <tr><td colSpan={colsTabla.length + (vistaLineas ? columnasExtra.length + (modoEdicion ? 0 : 1) : 0)} className="text-custom-small text-center text-muted py-4">{semana === 'TODAS' ? 'No hay embarques con cajas.' : `No hay embarques con cajas en la semana ${semana}.`}</td></tr>
+              <tr><td colSpan={colsTabla.length + 1 + (vistaLineas ? columnasExtra.length + (modoEdicion ? 0 : 1) : 0)} className="text-custom-small text-center text-muted py-4">{semana === 'TODAS' ? 'No hay embarques con cajas.' : `No hay embarques con cajas en la semana ${semana}.`}</td></tr>
             )}
             {!cargando && filas.length > 0 && visibles.length === 0 && (
-              <tr><td colSpan={colsTabla.length + (vistaLineas ? columnasExtra.length + (modoEdicion ? 0 : 1) : 0)} className="text-custom-small text-center text-muted py-4">Ninguna línea coincide con los filtros.</td></tr>
+              <tr><td colSpan={colsTabla.length + 1 + (vistaLineas ? columnasExtra.length + (modoEdicion ? 0 : 1) : 0)} className="text-custom-small text-center text-muted py-4">Ninguna línea coincide con los filtros.</td></tr>
             )}
             {pagina.map((f) => (
               <tr key={`${f.booking}-${f.n}`}>
@@ -773,9 +917,30 @@ export default function Proforma() {
                       onClick={() => descargarProformaExcel({ ...f, firmante }).catch(() => setError('No fue posible generar el Excel.'))}>
                       <FaFileExcel size={14} />
                     </button>
+                    {guardandoDrive === f.clave ? (
+                      <span className="spinner-border spinner-border-sm text-secondary" role="status" />
+                    ) : enDrive[f.clave] ? (
+                      <>
+                        <a className="proforma-accion text-success" href={enDrive[f.clave].url} target="_blank" rel="noopener noreferrer"
+                          title={`Guardada en Drive${enDrive[f.clave].guardado_por ? ` por ${enDrive[f.clave].guardado_por}` : ''}${enDrive[f.clave].fecha ? ` el ${String(enDrive[f.clave].fecha).slice(0, 10)}` : ''}. Abrir`}>
+                          <FaGoogleDrive size={14} />
+                        </a>
+                        {puedeSoportes && (
+                          <button type="button" className="proforma-accion" title="Actualizar en Drive con la versión actual"
+                            onClick={() => window.confirm('¿Reemplazar la proforma guardada en Drive con la versión actual?') && guardarEnDrive(f)}>
+                            <FaSyncAlt size={12} />
+                          </button>
+                        )}
+                      </>
+                    ) : puedeSoportes && (
+                      <button type="button" className="proforma-accion" title={`Guardar factura proforma ${f.numero} en Drive`} onClick={() => guardarEnDrive(f)}>
+                        <FaGoogleDrive size={14} />
+                      </button>
+                    )}
                   </div>
                 </td>
                 )}
+                <td className="text-custom-small text-center">{celdaGestion(f)}</td>
               </tr>
             ))}
           </tbody>
@@ -789,6 +954,7 @@ export default function Proforma() {
                 ))}
                 {vistaLineas && columnasExtra.map((col) => <th key={`x${col.id}`} />)}
                 {vistaLineas && !modoEdicion && <th />}
+                <th />
               </tr>
             </tfoot>
           )}
@@ -1036,13 +1202,28 @@ export default function Proforma() {
             <Form.Control size="sm" value={carpetaSoportes} onChange={(e) => setCarpetaSoportes(e.target.value)} placeholder="Enlace o ID de la carpeta de Google Drive" />
             <div className="form-text">Aquí se guardan los soportes de las columnas «con soporte», en una subcarpeta por semana y columna. Debe estar en una unidad compartida con acceso para la cuenta de servicio.</div>
           </div>
+          {puedeColumnas && (() => {
+            const llenado = borradorVistas.llenado !== false;
+            const embarque = borradorVistas.embarque !== false;
+            const poner = (k, v) => setBorradorVistas((b) => ({ llenado: b.llenado !== false, embarque: b.embarque !== false, [k]: v }));
+            return (
+              <div className="mt-3">
+                <Form.Label className="small fw-semibold mb-1">Vistas de la tabla</Form.Label>
+                <div className="d-flex align-items-center gap-3">
+                  <Form.Check type="switch" id="vista-llenado" label="Por llenado" className="small mb-0" checked={llenado} disabled={llenado && !embarque} onChange={(e) => poner('llenado', e.target.checked)} />
+                  <Form.Check type="switch" id="vista-embarque" label="Por embarque" className="small mb-0" checked={embarque} disabled={embarque && !llenado} onChange={(e) => poner('embarque', e.target.checked)} />
+                </div>
+                <div className="form-text">Aplica a todas las semanas. Con una sola vista activa no aparece el botón para cambiar. Las semanas con datos o soportes guardados por llenado se siguen viendo por llenado.</div>
+              </div>
+            );
+          })()}
           {errorConfig && <div className="text-danger small mt-2">{errorConfig}</div>}
             </>
           )}
             {puedeColumnas && tabConfig === 'columnas' && (
               <>
                 <div className="d-flex align-items-center mb-2">
-                  <div className="small text-muted me-auto">Columnas que se agregan a la tabla. Los cambios se guardan al momento.</div>
+                  <div className="small text-muted me-auto">Columnas que se agregan a la tabla. Arrastre una fila para cambiar el orden; los cambios se guardan al momento.</div>
                   <Button size="sm" variant="outline-primary" onClick={() => { setErrorColumna(''); setEditandoColumna(null); setNuevaColumna({ titulo: '', tipo: 'texto' }); setModalColumna(true); }}>
                     <FaPlus className="me-1" />Agregar columna
                   </Button>
@@ -1059,9 +1240,14 @@ export default function Proforma() {
                     {columnasExtra.length === 0 && (
                       <tr><td colSpan={3} className="text-custom-small text-muted text-center">No hay columnas personalizadas.</td></tr>
                     )}
-                    {columnasExtra.map((col) => (
-                      <tr key={col.id}>
-                        <td className="text-custom-small">{col.titulo}</td>
+                    {columnasExtra.map((col, idx) => (
+                      <tr key={col.id} draggable
+                        onDragStart={(e) => { setArrastrando(idx); e.dataTransfer.effectAllowed = 'move'; }}
+                        onDragOver={(e) => { e.preventDefault(); setSobre(idx); }}
+                        onDrop={(e) => { e.preventDefault(); moverColumna(arrastrando, idx); setArrastrando(null); setSobre(null); }}
+                        onDragEnd={() => { setArrastrando(null); setSobre(null); }}
+                        style={{ cursor: 'grab', opacity: arrastrando === idx ? 0.4 : 1, boxShadow: sobre === idx && arrastrando !== idx ? 'inset 0 2px 0 #0d6efd' : undefined }}>
+                        <td className="text-custom-small"><FaGripVertical size={11} className="text-muted me-2" aria-hidden="true" />{col.titulo}</td>
                         <td className="text-custom-small text-center">{{ bool: 'Sí / No', soporte: 'Soporte (archivo)', texto: 'Texto', numero: 'Número' }[col.tipo] || col.tipo}</td>
                         <td className="text-custom-small text-center">
                           <div className="d-flex justify-content-center gap-3">
