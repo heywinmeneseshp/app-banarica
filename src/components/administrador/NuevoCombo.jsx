@@ -9,6 +9,7 @@ import {
 } from '@services/api/combos';
 import { listarClientes } from '@services/api/clientes';
 import { buscarProducto, listarProductos } from '@services/api/productos';
+import { guardarTiposTermografoDeCombo, listarTiposTermografo, tiposTermografoDeCombo } from '@services/api/termografos';
 
 const buildEmptyProductRow = () => ({
     key: `producto-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
@@ -21,6 +22,18 @@ export default function NuevoCombo({ setAlert, setOpen, item, open }) {
     const [comboItems, setComboItems] = useState([]);
     const [comboData, setComboData] = useState([buildEmptyProductRow()]);
     const [selectedClientCode, setSelectedClientCode] = useState('');
+    // Tipos de termografo que el cliente usa en esta fruta (vacio = no se verifica).
+    const [tiposTermografo, setTiposTermografo] = useState([]);
+    const [tiposCombo, setTiposCombo] = useState([]);
+
+    useEffect(() => {
+        if (!open) return;
+        listarTiposTermografo().then((r) => setTiposTermografo(r?.tipos || [])).catch(() => setTiposTermografo([]));
+        if (item?.consecutivo) tiposTermografoDeCombo(item.consecutivo).then((ids) => setTiposCombo(ids || [])).catch(() => setTiposCombo([]));
+        else setTiposCombo([]);
+    }, [open, item]);
+
+    const alternarTipo = (id) => setTiposCombo((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
     const isEdit = Boolean(item);
 
@@ -115,6 +128,7 @@ export default function NuevoCombo({ setAlert, setOpen, item, open }) {
             if (!isEdit) {
                 const response = await agregarCombos(data);
                 const consecutivoCombo = response.data.consecutivo;
+                if (tiposCombo.length) await guardarTiposTermografoDeCombo(consecutivoCombo, tiposCombo);
 
                 const productosSeleccionados = comboData
                     .map((_, index) => String(formData.get(`producto-${index}`) || '').trim())
@@ -134,6 +148,7 @@ export default function NuevoCombo({ setAlert, setOpen, item, open }) {
                 });
             } else {
                 await actualizarCombos(item.consecutivo, data);
+                await guardarTiposTermografoDeCombo(item.consecutivo, tiposCombo);
 
                 setAlert({
                     active: true,
@@ -227,6 +242,27 @@ export default function NuevoCombo({ setAlert, setOpen, item, open }) {
                             </Col>
                         ))}
                     </Row>
+
+                    {tiposTermografo.length > 0 && (
+                        <div className="mb-3">
+                            <div className="mb-1 fw-semibold">Termógrafos que usa el cliente</div>
+                            <div className="small text-muted mb-2">
+                                Al sincronizar el Programador con el Listado se avisa si esta fruta lleva un termógrafo de otro tipo. Sin marcar, no se verifica.
+                            </div>
+                            <div className="d-flex flex-wrap gap-3">
+                                {tiposTermografo.filter((t) => t.activo || tiposCombo.includes(t.id)).map((t) => (
+                                    <Form.Check
+                                        key={t.id}
+                                        type="checkbox"
+                                        id={`tipo-termografo-${t.id}`}
+                                        label={t.nombre}
+                                        checked={tiposCombo.includes(t.id)}
+                                        onChange={() => alternarTipo(t.id)}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+                    )}
 
                     <div className="mb-2 fw-semibold">Articulos del combo</div>
                     <div className="small text-muted mb-3">

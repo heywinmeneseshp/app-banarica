@@ -22,6 +22,7 @@ import ProgramadorFilters from './ProgramadorFilters';
 import ProgramadorTable from './ProgramadorTable';
 import ProgramadorHistorialModal from './ProgramadorHistorialModal';
 import ProgramadorVuceModal from './ProgramadorVuceModal';
+import AlertasTermografoModal from './AlertasTermografoModal';
 import DiferenciasCorteModal from './DiferenciasCorteModal';
 import { asegurarTelefonosConductores } from '@components/shared/TelefonoConductorModal';
 import ProgramadorSugeridoTransporte from './ProgramadorSugeridoTransporte';
@@ -730,7 +731,7 @@ export default function Programador() {
   );
 
   // Feature hooks
-  const { syncingListado, pendingListadoSync, setPendingListadoSync, sincronizarListadoPendiente, descargarNoEncontradosListado, confirmarListadoCoincidencias, diferenciasListado, setDiferenciasListado, continuarSincronizacion, diferenciasCorte, setDiferenciasCorte } = useListadoSync({ setAlert, markProgramacionesEstadoListado });
+  const { syncingListado, pendingListadoSync, setPendingListadoSync, sincronizarListadoPendiente, descargarNoEncontradosListado, confirmarListadoCoincidencias, diferenciasListado, setDiferenciasListado, continuarSincronizacion, diferenciasCorte, setDiferenciasCorte, alertasTermografo, setAlertasTermografo } = useListadoSync({ setAlert, markProgramacionesEstadoListado });
 
   const { importing, updatingMass, processProgramacionRows, descargarExcel } = useProgramadorImport({
     vehiculosSinCombustible,
@@ -1063,6 +1064,7 @@ export default function Programador() {
       )}
       <ProgramadorVuceModal show={showVuce} onClose={() => setShowVuce(false)} tiposMovimiento={tiposMovimiento} setAlert={setAlert} />
       <DiferenciasCorteModal filas={diferenciasCorte} onClose={() => setDiferenciasCorte(null)} />
+      {!diferenciasCorte && <AlertasTermografoModal filas={alertasTermografo} onClose={() => setAlertasTermografo(null)} />}
     </>
   );
 }

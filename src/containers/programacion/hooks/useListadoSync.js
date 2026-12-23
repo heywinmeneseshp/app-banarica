@@ -12,6 +12,8 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
   const [pendingListadoSync, setPendingListadoSync] = useState(null);
   const [diferenciasListado, setDiferenciasListado] = useState(null);
   const [diferenciasCorte, setDiferenciasCorte] = useState(null);
+  // Frutas con un termografo de un tipo que el cliente no usa (lo devuelve la API al vincular los seriales).
+  const [alertasTermografo, setAlertasTermografo] = useState(null);
 
   // Compara las cajas de la Programacion de Corte con las del Programador (por booking, finca y
   // producto) en los dias de las lineas pendientes, con los movimientos configurados en la VUCE.
@@ -211,7 +213,8 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
       return;
     }
 
-    await vincularContenedoresProgramacionSeriales(rows);
+    const r = await vincularContenedoresProgramacionSeriales(rows);
+    if (r?.alertasTermografo?.length) setAlertasTermografo(r.alertasTermografo);
   }, []);
 
   const fetchListadoRowsPorFecha = useCallback(async (fecha) => {
@@ -612,6 +615,8 @@ export function useListadoSync({ setAlert, markProgramacionesEstadoListado }) {
     setDiferenciasListado,
     continuarSincronizacion,
     diferenciasCorte,
+    alertasTermografo,
+    setAlertasTermografo,
     setDiferenciasCorte,
   };
 }

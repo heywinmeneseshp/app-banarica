@@ -7,7 +7,7 @@ export default function RootLayout({ children, showChrome = false }) {
   const router = useRouter();
   const isOperationalRoute = ['/Seguridad', '/Movimiento', '/tracecode', '/cartas', '/Transporte', '/Almacen', '/Informes', '/Formatos'].some((prefix) => (
     router.pathname.startsWith(prefix) || router.asPath.startsWith(prefix)
-  ));
+  )) || router.asPath.startsWith('/Maestros/tiposTermografo'); // Maestros con tabla ancha
 
   return (
     <div className="d-flex flex-column" style={{ minHeight: '100vh' }}>

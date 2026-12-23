@@ -6,6 +6,9 @@ import { FaClipboardList, FaExclamationTriangle, FaFileExcel, FaTable } from "re
 import uDate from "@hooks/useDate";
 import { useAuth } from "@hooks/useAuth";
 import { cargarSeriales, deshacerCargaSeriales, listarProductosSeguridad, verificarSeriales } from "@services/api/seguridad";
+import { listarTiposTermografo } from "@services/api/termografos";
+
+const TERMOGRAFO = "TER9";
 import SobrescribirSerialesModal from "@components/seguridad/SobrescribirSerialesModal";
 import file from "@hooks/useFile";
 import excel from "@hooks/useExcel";
@@ -96,6 +99,12 @@ export default function Recepcion() {
     const [semanas, setSemanas] = useState([]);
     const [archivoBruto, setArchivoBruto] = useState([]);
     const [archivoExcel, setArchivoExcel] = useState([]);
+    // Tipo de los termografos de la carga (USB, Radio Frecuencia, ...): obligatorio si el archivo trae termografos.
+    const [tiposTermografo, setTiposTermografo] = useState([]);
+    const [tipoTermografo, setTipoTermografo] = useState("");
+    useEffect(() => {
+        listarTiposTermografo().then((r) => setTiposTermografo((r?.tipos || []).filter((t) => t.activo))).catch(() => {});
+    }, []);
     const [bool, setBool] = useState(false);
     const [subiendo, setSubiendo] = useState(false);
     const [limit, setLimit] = useState(5);
@@ -179,6 +188,11 @@ export default function Recepcion() {
     const previewValidation = useMemo(
         () => validatePreviewRows(archivoExcel, productosMap),
         [archivoExcel, productosMap]
+    );
+
+    const cantidadTermografos = useMemo(
+        () => archivoExcel.filter((f) => f?.cons_producto === TERMOGRAFO).length,
+        [archivoExcel]
     );
 
     const totalLotes = useMemo(
@@ -305,6 +319,16 @@ export default function Recepcion() {
             return;
         }
 
+        if (cantidadTermografos > 0 && !tipoTermografo) {
+            setAlert({
+                active: true,
+                mensaje: `El archivo trae ${cantidadTermografos} termógrafo(s): especifica el tipo de termógrafo antes de cargar.`,
+                color: "danger",
+                autoClose: false
+            });
+            return;
+        }
+
         // Antes de cargar: si algun serial del archivo ya existe, se avisa cuales se sobrescribirian.
         setVerificando(true);
         try {
@@ -370,6 +394,7 @@ export default function Recepcion() {
                     username: user.username,
                     cons_movimiento: consMovimiento,
                     ...(sobrescribir && { sobrescribir }),
+                    ...(cantidadTermografos > 0 && { tipoTermografoId: Number(tipoTermografo) }),
                 });
 
                 if (!res?.bool) {
@@ -428,6 +453,7 @@ export default function Recepcion() {
 
     const nuevoMovimiento = () => {
         setArchivoExcel([]);
+        setTipoTermografo("");
         setArchivoBruto([]);
         setArchivoNombre("");
         setBool(false);
@@ -576,6 +602,28 @@ export default function Recepcion() {
                                     disabled={bool}
                                 />
                             </Col>
+
+                            {cantidadTermografos > 0 && (
+                                <Col md={6}>
+                                    <Form.Label className="mb-1 small">Tipo de termógrafo ({cantidadTermografos} en el archivo)</Form.Label>
+                                    <Form.Select
+                                        size="sm"
+                                        value={tipoTermografo}
+                                        onChange={(e) => setTipoTermografo(e.target.value)}
+                                        isInvalid={!tipoTermografo}
+                                        disabled={bool}
+                                        required
+                                    >
+                                        <option value="">Selecciona el tipo</option>
+                                        {tiposTermografo.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+                                    </Form.Select>
+                                    <small className="text-muted d-block mt-1">
+                                        {tiposTermografo.length
+                                            ? "Todos los termógrafos de esta carga quedan con este tipo. Si son de tipos distintos, cárgalos en archivos separados."
+                                            : "No hay tipos de termógrafo creados: créalos en Maestros > Tipos de termógrafos."}
+                                    </small>
+                                </Col>
+                            )}
                         </Row>
                     </div>
                 </div>

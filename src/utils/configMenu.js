@@ -12,6 +12,7 @@ const menuCompleto = {
         ["productos", "Productos"],
         ["proveedores", "Proveedores"],
         ["rutas", "Rutas"],
+        ["tiposTermografo", "Tipos de termógrafos"],
         ["transporte", "Transporte"],
         ["ubicaciones", "Ubicaciones"],
         ["usuarios", "Usuarios"],

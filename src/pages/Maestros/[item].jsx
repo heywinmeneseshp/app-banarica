@@ -13,6 +13,7 @@ import Users from "@containers/administrador/Users";
 import Etiquetas from "@containers/administrador/Etiquetas";
 import MotivoDeRechazo from "@containers/administrador/MotivoDeRechazo";
 import Comunicados from "@containers/administrador/Comunicados";
+import TiposTermografo from "@containers/administrador/TiposTermografo";
 import CategoriaVehiculos from "@components/Maestros/CategoriaVehiculos";
 import Clientes from "@components/Maestros/Clientes";
 import TipoMovimientoVehiculos from "@components/Maestros/TipoMovimientoVehiculos";
@@ -42,6 +43,7 @@ export default function Maestros() {
             {item === "clientes" && <Clientes />}
             {item === "tipoMovimientoVehiculos" && <TipoMovimientoVehiculos />}
             {item === "rutas" && <Rutas />}
+            {item === "tiposTermografo" && <TiposTermografo />}
             {item === "ubicaciones" && <Ubicaciones />}
             {item === "vehiculos" && <Vehiculos />}
         </div>

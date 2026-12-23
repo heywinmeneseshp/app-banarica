@@ -46,7 +46,7 @@ const listarUsuariosSeguridad = async (offset, limit, username) => {
     }
 };
 
-const cargarSeriales = async ({ data: dataExcel, remision, pedido, semana, fecha, observaciones, username, cons_movimiento, sobrescribir }) => {
+const cargarSeriales = async ({ data: dataExcel, remision, pedido, semana, fecha, observaciones, username, cons_movimiento, sobrescribir, tipoTermografoId }) => {
     const res = dataExcel.find((item) => item.cons_producto == null);
     if (res?.cons_producto === null) {
         return { message: "Existen articulos sin codigo ID.", bool: false };
@@ -63,6 +63,7 @@ const cargarSeriales = async ({ data: dataExcel, remision, pedido, semana, fecha
             username,
             ...(cons_movimiento && { cons_movimiento }),
             ...(sobrescribir && { sobrescribir }),
+            ...(tipoTermografoId && { tipoTermografoId }),
         });
 
         return response.data;

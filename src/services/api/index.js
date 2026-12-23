@@ -25,6 +25,7 @@ const endPoints = {
     },
     recepcionPuerto: `${API}/api/${VERSION}/recepcion-puerto`,
     pqr: `${API}/api/${VERSION}/pqr`,
+    termografos: `${API}/api/${VERSION}/termografos`,
     informes: {
         exportado: (anho) => `${API}/api/${VERSION}/informes/exportado?anho=${encodeURIComponent(anho)}`,
     },
