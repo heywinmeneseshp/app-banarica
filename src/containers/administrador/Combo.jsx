@@ -2,14 +2,20 @@ import Tablas from "@components/shared/Tablas/Tablas";
 import NuevoCombo from "@components/administrador/NuevoCombo";
 import endPoints from "@services/api";
 import { actualizarCombos, listarCombos, paginarCombos, agregarCombos } from "@services/api/combos";
+import { tiposTermografoPorCombo } from "@services/api/termografos";
 
 const paginarAdaptado = async (page, limit, nombre) => {
-  const res = await paginarCombos(page, limit, nombre, { isBlock: [true, false] });
+  const [res, termografos] = await Promise.all([
+    paginarCombos(page, limit, nombre, { isBlock: [true, false] }),
+    tiposTermografoPorCombo().catch(() => ({})),
+  ]);
   return {
     ...res,
     data: (res?.data || []).map((a) => ({
       ...a,
       activo: !a.isBlock,
+      // Tipos de termografo que el cliente usa en este combo.
+      termografos: termografos?.[a.consecutivo] || "—",
       id: a.consecutivo,
     })),
   };
@@ -44,6 +50,7 @@ export default function Combo() {
         "Peso N":              "peso_neto",
         "Peso B":              "peso_bruto",
         "Precio FOB (US$)":    "precio_de_venta",
+        "Termógrafos":         "termografos",
         "Editar":              "",
         "Activar":             "activo",
       }}

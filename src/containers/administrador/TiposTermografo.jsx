@@ -183,11 +183,12 @@ export default function TiposTermografo() {
             </div>
           </div>
 
-          <div className="card">
+          {/* Se estira hasta igualar el alto de la tarjeta de la derecha; la lista hace scroll por dentro. */}
+          <div className="card flex-grow-1">
             <div className="card-header bg-white fw-semibold small py-2">Artículos de termógrafo</div>
-            <div className="card-body small py-2">
+            <div className="card-body small py-2 d-flex flex-column" style={{ minHeight: 0 }}>
               <div className="text-muted mb-2">Artículos con serial que son termógrafos: sus seriales llevan tipo, la recepción lo pide y la alerta los revisa.</div>
-              <div style={{ maxHeight: 180, overflowY: 'auto' }}>
+              <div style={{ flex: '1 1 0', minHeight: 120, overflowY: 'auto' }}>
                 {productosSerial.map((p) => (
                   <Form.Check key={p.consecutivo} type="checkbox" id={`articulo-termografo-${p.consecutivo}`}
                     label={<span className="d-inline-flex"><span className="font-monospace text-muted" style={{ width: '4.5rem', flexShrink: 0 }}>{p.consecutivo}</span><span>{p.name}</span></span>}

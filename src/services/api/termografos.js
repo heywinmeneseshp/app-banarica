@@ -15,6 +15,8 @@ export const guardarTipoTermografo = (tipo) => pedir(() => axios.post(`${U()}/ti
 // Termografos disponibles con su tipo actual: [{ id, serial, almacen, tipoId, tipo }].
 export const disponiblesTermografo = () => pedir(() => axios.get(`${U()}/disponibles`, auth()), 'No fue posible cargar los termógrafos disponibles');
 export const asignarTipoSeriales = (seriales, tipoId) => pedir(() => axios.post(`${U()}/seriales`, { seriales, tipoId }, auth()), 'No fue posible asignar el tipo');
+// { consecutivoCombo: 'USB, Radio Frecuencia' } para la tabla de Combos.
+export const tiposTermografoPorCombo = () => pedir(() => axios.get(`${U()}/combos`, auth()), 'No fue posible cargar los termógrafos de los combos');
 export const tiposTermografoDeCombo = (consecutivo) => pedir(() => axios.get(`${U()}/combo/${encodeURIComponent(consecutivo)}`, auth()), 'No fue posible cargar los termógrafos del combo');
 export const guardarTiposTermografoDeCombo = (consecutivo, tipoIds) => pedir(() => axios.put(`${U()}/combo/${encodeURIComponent(consecutivo)}`, { tipoIds }, auth()), 'No fue posible guardar los termógrafos del combo');
 // Articulos que son termografos: { articulos: [consecutivos], productos: [{ consecutivo, name }] con serial }.

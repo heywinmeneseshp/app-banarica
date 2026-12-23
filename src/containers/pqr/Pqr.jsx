@@ -101,7 +101,7 @@ function Copias({ usuarios, valor, onChange, editable = true, fijos = [] }) {
       )}
       {editable && (
         <>
-          <Form.Control size="sm" list="pqr-usuarios" placeholder="Buscar usuario…" value={texto}
+          <Form.Control size="sm" list="pqr-usuarios" placeholder="Buscar usuario…" value={texto} style={{ maxWidth: 420 }}
             onChange={(e) => { setTexto(e.target.value); if (usuarios.some((x) => etiqueta(x) === e.target.value)) agregar(e.target.value); }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); agregar(texto); } }} aria-label="Agregar usuario en copia" />
           <datalist id="pqr-usuarios">
@@ -144,6 +144,22 @@ export default function Pqr() {
   const [buscar, setBuscar] = useState('');
   const [nueva, setNueva] = useState(null);
   const [detalle, setDetalle] = useState(null);
+
+  // La bandeja llena el alto libre entre su borde superior y el footer, sin empujarlo.
+  const bandejaRef = useRef(null);
+  const [altoBandeja, setAltoBandeja] = useState(null);
+  useEffect(() => {
+    const ajustar = () => {
+      const el = bandejaRef.current;
+      if (!el || window.innerWidth < 768) { setAltoBandeja(null); return; }
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      const footer = document.querySelector('footer')?.offsetHeight || 0;
+      setAltoBandeja(Math.max(400, Math.floor(window.innerHeight - top - footer - 20)));
+    };
+    ajustar();
+    window.addEventListener('resize', ajustar);
+    return () => window.removeEventListener('resize', ajustar);
+  }, []);
   const [archivos, setArchivos] = useState([]);
   const [mensaje, setMensaje] = useState('');
   const [complementando, setComplementando] = useState(false);
@@ -308,7 +324,7 @@ export default function Pqr() {
   };
 
   return (
-    <div className="container-xl py-3">
+    <div className="py-3">
       <Alertas alert={alert} handleClose={toogleAlert} />
       <style>{`
         .pqr-sub { font-size: .88rem; color: #6c757d; }
@@ -333,7 +349,7 @@ export default function Pqr() {
         .pqr-tipo-op .d { font-size: .88rem; color: #6c757d; }
 
         /* Bandeja: lista a la izquierda, PQRS abierta a la derecha (sin ventana emergente). */
-        .pqr-bandeja { display: grid; grid-template-columns: 25rem minmax(0, 1fr); border: 1px solid #dee2e6; background: #fff; height: calc(100vh - 220px); min-height: 30rem; }
+        .pqr-bandeja { display: grid; grid-template-columns: 30rem minmax(0, 1fr); border: 1px solid #dee2e6; background: #fff; height: calc(100vh - 220px); min-height: 30rem; }
         .pqr-izq { display: flex; flex-direction: column; border-right: 1px solid #dee2e6; min-height: 0; }
         .pqr-izq-cab { padding: .9rem; border-bottom: 1px solid #dee2e6; display: flex; flex-direction: column; gap: .65rem; }
         .pqr-lista { flex: 1; overflow-y: auto; }
@@ -378,16 +394,17 @@ export default function Pqr() {
           <h2 className="mb-0">PQRS</h2>
           <div className="small text-muted">Peticiones, quejas, reclamos y sugerencias</div>
         </div>
-        <Button size="sm" variant="success" style={{ borderRadius: '.15rem' }} onClick={abrirNueva}>
-          <FaPlus className="me-1" />Nueva PQRS
-        </Button>
       </div>
       <div className="line mb-3"></div>
 
-      <div className={`pqr-bandeja${detalle ? ' con-detalle' : ''}`}>
+      <div ref={bandejaRef} className={`pqr-bandeja${detalle ? ' con-detalle' : ''}`} style={altoBandeja ? { height: altoBandeja } : undefined}>
         {/* Lista */}
         <div className="pqr-izq">
           <div className="pqr-izq-cab">
+            {/* Crear va arriba de la bandeja, como en un correo. */}
+            <Button size="sm" variant="success" className="w-100" style={{ borderRadius: '.15rem' }} onClick={abrirNueva}>
+              <FaPlus className="me-1" />Nueva PQRS
+            </Button>
             <div className="d-flex gap-2">
               <div className="pqr-buscar flex-grow-1">
                 <FaSearch size={12} />
@@ -460,7 +477,7 @@ export default function Pqr() {
                 </div>
                 <div className="d-flex align-items-start gap-2 mt-2" style={{ fontSize: '.8rem' }}>
                   <span className="text-muted pt-1" style={{ whiteSpace: 'nowrap' }}><FaUserFriends className="me-1" />En copia</span>
-                  <div className="flex-grow-1" style={{ maxWidth: 420 }}>
+                  <div className="flex-grow-1">
                     <Copias usuarios={usuarios} valor={(detalle.copias || []).map((c) => c.username)} onChange={guardarCopias} editable={detalle.puedeCopiar}
                       fijos={detalle.puedeQuitarCopias ? [] : (detalle.copias || []).filter((c) => Number(c.fija)).map((c) => c.username)} />
                   </div>
