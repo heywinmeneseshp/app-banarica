@@ -4,7 +4,9 @@ import Alertas from '@components/shared/Alertas';
 import useAlert from '@hooks/useAlert';
 import { FaPen, FaPlus, FaTimes, FaToggleOff, FaToggleOn } from 'react-icons/fa';
 import {
+  articulosTermografo,
   asignarTipoSeriales,
+  guardarArticulosTermografo,
   disponiblesTermografo,
   guardarTipoTermografo,
   guardarUsuariosAlertaTermografo,
@@ -34,6 +36,9 @@ export default function TiposTermografo() {
   const [alerta, setAlerta] = useState([]);
   const [filtro, setFiltro] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  // Articulos que son termografos y productos con serial para elegirlos.
+  const [articulos, setArticulos] = useState([]);
+  const [productosSerial, setProductosSerial] = useState([]);
 
   // La tabla de seriales llena el alto libre de la ventana sin empujar el footer: su alto es lo que queda
   // entre su borde superior y lo que hay debajo de ella (botones, alerta por correo y footer).
@@ -53,7 +58,9 @@ export default function TiposTermografo() {
 
   const avisar = (mensaje, color = 'success') => setAlert?.({ active: true, mensaje, color, autoClose: true });
   const cargar = async () => {
-    const [r, d] = await Promise.all([listarTiposTermografo(), disponiblesTermografo()]);
+    const [r, d, a] = await Promise.all([listarTiposTermografo(), disponiblesTermografo(), articulosTermografo()]);
+    setArticulos(a?.articulos || []);
+    setProductosSerial(a?.productos || []);
     setTipos(r.tipos || []);
     setSinTipo(r.sinTipo || 0);
     setDisponibles(Array.isArray(d) ? d : []);
@@ -96,6 +103,13 @@ export default function TiposTermografo() {
     const r = await asignarTipoSeriales([...marcados], Number(tipoId));
     setResultado(r);
     setMarcados(new Set());
+    await cargar();
+  });
+
+  const alternarArticulo = (c) => setArticulos((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]));
+  const guardarArticulos = () => correr(async () => {
+    setArticulos(await guardarArticulosTermografo(articulos));
+    avisar('Artículos de termógrafo guardados');
     await cargar();
   });
 
@@ -145,8 +159,8 @@ export default function TiposTermografo() {
       </div>
 
       <div className="row g-3">
-        <div className="col-lg-3">
-          <div className="card h-100">
+        <div className="col-lg-3 d-flex flex-column gap-3">
+          <div className="card">
             <div className="card-header bg-white fw-semibold small py-2">Tipos</div>
             <ul className="list-group list-group-flush small">
               {tipos.map((t) => (
@@ -166,6 +180,23 @@ export default function TiposTermografo() {
                 <Form.Control placeholder="Nuevo tipo" value={nuevo} onChange={(e) => setNuevo(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && nuevo.trim()) agregarTipo(); }} />
                 <Button variant="primary" onClick={agregarTipo} disabled={ocupado || !nuevo.trim()}><FaPlus size={11} className="me-1" />Agregar</Button>
               </InputGroup>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-header bg-white fw-semibold small py-2">Artículos de termógrafo</div>
+            <div className="card-body small py-2">
+              <div className="text-muted mb-2">Artículos con serial que son termógrafos: sus seriales llevan tipo, la recepción lo pide y la alerta los revisa.</div>
+              <div style={{ maxHeight: 180, overflowY: 'auto' }}>
+                {productosSerial.map((p) => (
+                  <Form.Check key={p.consecutivo} type="checkbox" id={`articulo-termografo-${p.consecutivo}`}
+                    label={<span className="d-inline-flex"><span className="font-monospace text-muted" style={{ width: '4.5rem', flexShrink: 0 }}>{p.consecutivo}</span><span>{p.name}</span></span>}
+                    checked={articulos.includes(p.consecutivo)} onChange={() => alternarArticulo(p.consecutivo)} />
+                ))}
+              </div>
+            </div>
+            <div className="card-footer bg-white d-flex justify-content-end">
+              <Button size="sm" variant="primary" onClick={guardarArticulos} disabled={ocupado || !articulos.length}>Guardar</Button>
             </div>
           </div>
         </div>
@@ -189,6 +220,7 @@ export default function TiposTermografo() {
                       <th style={{ width: 32 }}>
                         <Form.Check type="checkbox" aria-label="Marcar todos los de la lista" checked={todosVisibles} onChange={alternarVisibles} disabled={!visibles.length} />
                       </th>
+                      {articulos.length > 1 && <th>Artículo</th>}
                       <th>Serial</th>
                       <th>Bag pack</th>
                       <th>S pack</th>
@@ -204,13 +236,14 @@ export default function TiposTermografo() {
                         <td onClick={(e) => e.stopPropagation()}>
                           <Form.Check type="checkbox" aria-label={`Marcar ${d.serial}`} checked={marcados.has(d.serial)} onChange={() => alternarSerial(d.serial)} />
                         </td>
+                        {articulos.length > 1 && <td>{d.articulo}</td>}
                         <td className="font-monospace">{d.serial}</td>
                         {['bag_pack', 's_pack', 'm_pack', 'l_pack'].map((k) => <td key={k} className={d[k] ? '' : 'text-muted'}>{d[k] || '—'}</td>)}
                         <td>{d.almacen || '—'}</td>
                         <td className={d.tipo ? '' : 'text-muted'}>{d.tipo || 'Sin tipo'}</td>
                       </tr>
                     ))}
-                    {!visibles.length && <tr><td colSpan={8} className="text-muted text-center py-3">No hay termógrafos disponibles con este filtro.</td></tr>}
+                    {!visibles.length && <tr><td colSpan={9} className="text-muted text-center py-3">No hay termógrafos disponibles con este filtro.</td></tr>}
                   </tbody>
                 </table>
               </div>

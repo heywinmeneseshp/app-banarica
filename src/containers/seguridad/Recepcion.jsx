@@ -7,8 +7,6 @@ import uDate from "@hooks/useDate";
 import { useAuth } from "@hooks/useAuth";
 import { cargarSeriales, deshacerCargaSeriales, listarProductosSeguridad, verificarSeriales } from "@services/api/seguridad";
 import { listarTiposTermografo } from "@services/api/termografos";
-
-const TERMOGRAFO = "TER9";
 import SobrescribirSerialesModal from "@components/seguridad/SobrescribirSerialesModal";
 import file from "@hooks/useFile";
 import excel from "@hooks/useExcel";
@@ -31,7 +29,7 @@ function chunkArray(array, size) {
     return chunks;
 }
 
-function validatePreviewRows(rows = [], productosMap = new Map()) {
+function validatePreviewRows(rows = [], productosMap = new Map(), tiposTermografo = null, articulosTermografo = new Set()) {
     const serialCount = rows.reduce((acc, item) => {
         const serial = item?.serial?.trim?.() || "";
         if (serial) {
@@ -58,6 +56,17 @@ function validatePreviewRows(rows = [], productosMap = new Map()) {
         } else if (serialCount[item.serial] > 1) {
             issues.push("Serial repetido");
             camposConError.add("serial");
+        }
+
+        // Tipo de termografo de la columna del archivo: debe existir (si no viene, se usa el elegido en el formulario).
+        if (item?.tipo_termografo) {
+            if (!articulosTermografo.has(item.cons_producto)) {
+                issues.push("Tipo de termógrafo en un artículo que no es termógrafo");
+                camposConError.add("tipo");
+            } else if (tiposTermografo && !tiposTermografo.has(item.tipo_termografo.toLowerCase())) {
+                issues.push("Tipo de termógrafo no registrado");
+                camposConError.add("tipo");
+            }
         }
 
         return {
@@ -102,8 +111,13 @@ export default function Recepcion() {
     // Tipo de los termografos de la carga (USB, Radio Frecuencia, ...): obligatorio si el archivo trae termografos.
     const [tiposTermografo, setTiposTermografo] = useState([]);
     const [tipoTermografo, setTipoTermografo] = useState("");
+    // Articulos que son termografos (se configuran en Maestros > Tipos de termografos).
+    const [articulosTermografo, setArticulosTermografo] = useState(() => new Set(["TER9"]));
     useEffect(() => {
-        listarTiposTermografo().then((r) => setTiposTermografo((r?.tipos || []).filter((t) => t.activo))).catch(() => {});
+        listarTiposTermografo().then((r) => {
+            setTiposTermografo((r?.tipos || []).filter((t) => t.activo));
+            if (Array.isArray(r?.articulos) && r.articulos.length) setArticulosTermografo(new Set(r.articulos));
+        }).catch(() => {});
     }, []);
     const [bool, setBool] = useState(false);
     const [subiendo, setSubiendo] = useState(false);
@@ -186,13 +200,18 @@ export default function Recepcion() {
     }, [productos]);
 
     const previewValidation = useMemo(
-        () => validatePreviewRows(archivoExcel, productosMap),
-        [archivoExcel, productosMap]
+        () => validatePreviewRows(archivoExcel, productosMap, new Set(tiposTermografo.map((t) => t.nombre.trim().toLowerCase())), articulosTermografo),
+        [archivoExcel, productosMap, tiposTermografo, articulosTermografo]
     );
 
     const cantidadTermografos = useMemo(
-        () => archivoExcel.filter((f) => f?.cons_producto === TERMOGRAFO).length,
-        [archivoExcel]
+        () => archivoExcel.filter((f) => articulosTermografo.has(f?.cons_producto)).length,
+        [archivoExcel, articulosTermografo]
+    );
+    // Termografos sin tipo en la columna del archivo: toman el tipo elegido en el formulario.
+    const termografosSinTipo = useMemo(
+        () => archivoExcel.filter((f) => articulosTermografo.has(f?.cons_producto) && !f?.tipo_termografo).length,
+        [archivoExcel, articulosTermografo]
     );
 
     const totalLotes = useMemo(
@@ -264,6 +283,7 @@ export default function Recepcion() {
             "Serial s_pack": null,
             "Serial m_pack": null,
             "Serial l_pack": null,
+            "Tipo termografo": null,
         };
         excel([data], "Plantilla", "Plantilla seriales");
     };
@@ -319,10 +339,10 @@ export default function Recepcion() {
             return;
         }
 
-        if (cantidadTermografos > 0 && !tipoTermografo) {
+        if (termografosSinTipo > 0 && !tipoTermografo) {
             setAlert({
                 active: true,
-                mensaje: `El archivo trae ${cantidadTermografos} termógrafo(s): especifica el tipo de termógrafo antes de cargar.`,
+                mensaje: `${termografosSinTipo} termógrafo(s) del archivo no traen tipo en la columna «Tipo termografo»: escríbelo en el archivo o elige el tipo antes de cargar.`,
                 color: "danger",
                 autoClose: false
             });
@@ -394,7 +414,7 @@ export default function Recepcion() {
                     username: user.username,
                     cons_movimiento: consMovimiento,
                     ...(sobrescribir && { sobrescribir }),
-                    ...(cantidadTermografos > 0 && { tipoTermografoId: Number(tipoTermografo) }),
+                    ...(termografosSinTipo > 0 && tipoTermografo && { tipoTermografoId: Number(tipoTermografo) }),
                 });
 
                 if (!res?.bool) {
@@ -603,9 +623,9 @@ export default function Recepcion() {
                                 />
                             </Col>
 
-                            {cantidadTermografos > 0 && (
+                            {termografosSinTipo > 0 && (
                                 <Col md={6}>
-                                    <Form.Label className="mb-1 small">Tipo de termógrafo ({cantidadTermografos} en el archivo)</Form.Label>
+                                    <Form.Label className="mb-1 small">Tipo de termógrafo ({termografosSinTipo} sin tipo en el archivo)</Form.Label>
                                     <Form.Select
                                         size="sm"
                                         value={tipoTermografo}
@@ -619,7 +639,7 @@ export default function Recepcion() {
                                     </Form.Select>
                                     <small className="text-muted d-block mt-1">
                                         {tiposTermografo.length
-                                            ? "Todos los termógrafos de esta carga quedan con este tipo. Si son de tipos distintos, cárgalos en archivos separados."
+                                            ? "Se aplica a los termógrafos que no traen tipo en la columna «Tipo termografo» de la plantilla."
                                             : "No hay tipos de termógrafo creados: créalos en Maestros > Tipos de termógrafos."}
                                     </small>
                                 </Col>
@@ -748,6 +768,7 @@ export default function Recepcion() {
                                     <th scope="col">S Pack</th>
                                     <th scope="col">M Pack</th>
                                     <th scope="col">L Pack</th>
+                                    {cantidadTermografos > 0 && <th scope="col">Tipo termógrafo</th>}
                                 </tr>
                             </thead>
                             <tbody>
@@ -774,6 +795,11 @@ export default function Recepcion() {
                                         <td>{item?.s_pack}</td>
                                         <td>{item?.m_pack}</td>
                                         <td>{item?.l_pack}</td>
+                                        {cantidadTermografos > 0 && (
+                                            <td className={rowValidation?.camposConError?.has("tipo") ? "text-danger fw-bold" : (item?.tipo_termografo ? "" : "text-muted")}>
+                                                {item?.tipo_termografo || (articulosTermografo.has(item?.cons_producto) ? (tiposTermografo.find((t) => String(t.id) === String(tipoTermografo))?.nombre || "Sin tipo") : "")}
+                                            </td>
+                                        )}
                                     </tr>
                                     );
                                 })}

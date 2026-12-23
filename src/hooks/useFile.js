@@ -14,6 +14,8 @@ export default function useFile() {
                     s_pack: item[3] ? item[3] : "null",
                     m_pack: item[4] ? item[4] : "null",
                     l_pack: item[5] ? item[5] : "null",
+                    // Columna opcional: tipo de termografo (USB, Radio Frecuencia, ...).
+                    ...(String(item[6] ?? "").trim() ? { tipo_termografo: String(item[6]).trim() } : {}),
                     cons_almacen: cons_almacen,
                     available: true
                 };
@@ -30,6 +32,8 @@ export default function useFile() {
                     s_pack: item[3] ? item[3] : "null",
                     m_pack: item[4] ? item[4] : "null",
                     l_pack: item[5] ? item[5] : "null",
+                    // Columna opcional: tipo de termografo (USB, Radio Frecuencia, ...).
+                    ...(String(item[6] ?? "").trim() ? { tipo_termografo: String(item[6]).trim() } : {}),
                     cons_almacen: cons_almacen,
                     available: true
                 };
